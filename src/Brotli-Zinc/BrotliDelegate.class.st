@@ -1,13 +1,16 @@
 "
 I stand between a Zinc server and its delegate, and I send the answers of the delegate in Brotli to those who accept it. Zinc is not changed.
 
-Plug me in:
+Plug me in, and remove me:
 
-	server delegate: (BrotliDelegate on: server delegate)
-
-Remove me:
-
-	server delegate: server delegate delegate
+	server := ZnServer startOn: 1701.
+	server delegate: (BrotliDelegate on: server delegate).
+	client := ZnClient new.
+	BrotliClientPlug insertInto: client.
+	client get: 'http://localhost:1701/help'.
+	client response headers at: 'Content-Encoding'. ""'br'""
+	server delegate: server delegate delegate.
+	server stop
 
 I leave an answer as it is when
 

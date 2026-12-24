@@ -11,6 +11,7 @@ There are four levels, from 1 (fast) to 4 (small). `BrotliEncoder` describes the
 
 If the data comes from strangers, say how large the result may be. A few bytes can become gigabytes.
 
+	packed := Brotli compress: (ByteArray new: 1000).
 	Brotli decompress: packed maximumSize: 1000000
 
 Wrong data signals a `BrotliError`. For data that does not fit into memory, use `BrotliReadStream` and `BrotliWriteStream`.

@@ -24,12 +24,14 @@ BaselineOfBrotli >> baseline: spec [
 			spec
 				package: 'Brotli';
 				package: 'Brotli-Zinc' with: [ spec requires: #( 'Brotli' ) ];
+				package: 'Brotli-Inspector' with: [ spec requires: #( 'Brotli' ) ];
 				package: 'Brotli-Tests' with: [ spec requires: #( 'Brotli' ) ];
 				package: 'Brotli-Zinc-Tests' with: [ spec requires: #( 'Brotli-Zinc' ) ];
+				package: 'Brotli-Inspector-Tests' with: [ spec requires: #( 'Brotli-Inspector' ) ];
 				package: 'Brotli-Checks' with: [ spec requires: #( 'Brotli-Zinc' ) ].
 			spec
 				group: 'core' with: #( 'Brotli' );
-				group: 'default' with: #( 'core' 'Brotli-Zinc' );
-				group: 'tests' with: #( 'Brotli-Tests' 'Brotli-Zinc-Tests' );
+				group: 'default' with: #( 'core' 'Brotli-Zinc' 'Brotli-Inspector' );
+				group: 'tests' with: #( 'Brotli-Tests' 'Brotli-Zinc-Tests' 'Brotli-Inspector-Tests' );
 				group: 'all' with: #( 'default' 'tests' 'Brotli-Checks' ) ]
 ]

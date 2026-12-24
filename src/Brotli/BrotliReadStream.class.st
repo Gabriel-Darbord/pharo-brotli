@@ -1,14 +1,18 @@
 "
 I am a stream of the original bytes, and I read Brotli data from another binary stream.
 
-	'log.br' asFileReference binaryReadStreamDo: [ :file |
-		(BrotliReadStream on: file) upToEnd utf8Decoded ]
+	file := FileSystem memory / 'log.br'.
+	file binaryWriteStreamDo: [ :stream | stream nextPutAll: (Brotli compress: 'A long log' utf8Encoded) ].
+	file binaryReadStreamDo: [ :stream |
+		(BrotliReadStream on: stream) upToEnd utf8Decoded ]
 
 I keep only what the format needs: the window that the writer chose, and some more. With normal data this is at most 20 MB. So a file can be much larger than the memory.
 
 For data from strangers, set a limit before the first read. More bytes than that signal a `BrotliLimitError`.
 
-	(BrotliReadStream on: file) maximumSize: 1000000
+	(BrotliReadStream on: (Brotli compress: #[ 1 2 3 ]) readStream)
+		maximumSize: 1000000;
+		upToEnd
 
 I take bytes from the other stream in pieces, so I can take more than the Brotli data has. If something comes after the data, use `on:pieceSize:` with a piece size of 1. It is slower, but then the other stream stops right after the data.
 

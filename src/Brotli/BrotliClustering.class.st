@@ -1,9 +1,13 @@
 "
 I put histograms together in groups, so that one prefix code for each group needs few bits in all. I join the two groups that save the most, again and again, until nothing is saved any more.
 
+	histograms := #( 'aabb' 'xyz' 'abab' ) collect: [ :string |
+		              (BrotliHistogram ofSize: 256)
+			              addAll: string asByteArray from: 1 to: string size;
+			              yourself ].
 	clustering := BrotliClustering on: histograms.
-	clustering groups. """"a histogram for each group""""
-	clustering numbers. """"for each histogram, the number of its group, from 1 on""""
+	clustering groups. ""a histogram for each group""
+	clustering numbers. ""for each histogram, the number of its group, from 1 on""
 
 An empty histogram, or nil, has the number of the one before it.
 "

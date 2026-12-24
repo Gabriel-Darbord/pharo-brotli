@@ -9,8 +9,7 @@ Class {
 	#name : 'BrotliBenchmark',
 	#superclass : 'Object',
 	#instVars : [
-		'bytes',
-		'rows'
+		'bytes'
 	],
 	#category : 'Brotli-Checks',
 	#package : 'Brotli-Checks'

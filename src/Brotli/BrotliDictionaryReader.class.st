@@ -1,7 +1,7 @@
 "
 I read a dictionary in the format of RFC 9841, section 5.
 
-	BrotliDictionary serialized: 'words.dict' asFileReference binaryReadStream upToEnd
+	(BrotliDictionary serialized: #[ 16r91 0 3 97 98 99 0 0 ]) prefix. ""#[ 97 98 99 ]""
 
 The bytes are: two bytes that never change, the bytes before the data, lists of words, lists of transformations, and then the vocabularies, which take one list of each kind. A number after the last list stands for the built-in one. Last, a map can say which vocabulary comes first after which bytes.
 
