@@ -1,14 +1,14 @@
 "
-I find the words of the built-in dictionary in the data, also with a space before them, with one of the suffixes after them, with a capital, or without their last letters.
+I find the words of a dictionary in the data, also with a space before them, with one of the suffixes after them, with a capital, or without their last letters.
 
 	finder := BrotliWordFinder builtIn.
 	finder findAt: 0 in: 'Time, please' asByteArray upTo: 12 after: 0 betterThan: 0.
-	finder bestLength. """"6, for 'Time, '""""
+	finder bestLength. ""6, for 'Time, '""
 
 - `starts` and `entries`: for the hash of four bytes, all words that begin with them. An entry is `number * 32 + length`.
 - `plain` and `spaced`: the transformations without a prefix, and those where it is a space. For each operation there is a list for each first byte of the suffix, from 1 on for the byte 0. The last item is the transformation without a suffix. A transformation is an array with its suffix and its number.
 
-I am built when somebody asks for the first time, and keep about 200 KB. `BrotliWordFinder cleanUp` forgets me.
+The tables need about 200 KB for the built-in dictionary. The `BrotliVocabulary` keeps them, and all finders for it share them.
 "
 Class {
 	#name : 'BrotliWordFinder',
@@ -27,26 +27,22 @@ Class {
 		'bestWordLength',
 		'bestDistance'
 	],
-	#classVars : [
-		'BuiltIn'
-	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
 	#tag : 'Writing'
 }
 
-{ #category : 'accessing' }
+{ #category : 'instance creation' }
 BrotliWordFinder class >> builtIn [
-	"Each writer needs its own copy, but they share the tables."
 
-	BuiltIn ifNil: [ BuiltIn := BrotliWordFinder new setVocabulary: BrotliVocabulary builtIn ].
-	^ self new setTablesOf: BuiltIn
+	^ self onVocabulary: BrotliVocabulary builtIn
 ]
 
-{ #category : 'cleanup' }
-BrotliWordFinder class >> cleanUp [
+{ #category : 'instance creation' }
+BrotliWordFinder class >> onVocabulary: aVocabulary [
+	"Each writer needs its own finder, but they share the tables."
 
-	BuiltIn := nil
+	^ self new setTablesOf: aVocabulary wordFinder
 ]
 
 { #category : 'accessing' }
@@ -318,7 +314,7 @@ BrotliWordFinder >> tryWord: entry with: list at: position after: prefixLength u
 BrotliWordFinder >> wordsDo: aBlock [
 	"Evaluate the block with the slot and the entry for each word."
 
-	4 to: 24 do: [ :length |
+	4 to: 31 do: [ :length |
 			0 to: (words countOfLength: length) - 1 do: [ :number |
 				aBlock value: (self slotFor: (bytes uint32AtOffset: (words startOf: number length: length) - 1)) value: number * 32 + length ] ]
 ]

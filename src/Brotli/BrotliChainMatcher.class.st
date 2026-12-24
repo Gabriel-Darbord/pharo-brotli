@@ -18,7 +18,6 @@ Class {
 		'bestLength',
 		'bestDistance',
 		'bestScore',
-		'finder',
 		'wordTries',
 		'wordCount',
 		'bestWordLength'
@@ -138,13 +137,6 @@ BrotliChainMatcher >> findWordAt: position upTo: limit [
 	bestScore := finder bestScore
 ]
 
-{ #category : 'accessing' }
-BrotliChainMatcher >> finder: aBrotliWordFinder [
-	"Look for words of the built-in dictionary too."
-
-	finder := aBrotliWordFinder
-]
-
 { #category : 'private' }
 BrotliChainMatcher >> followChainAt: position from: first upTo: limit [
 
@@ -206,18 +198,17 @@ BrotliChainMatcher >> lookAheadFrom: position to: end [
 
 { #category : 'private' }
 BrotliChainMatcher >> makeRoomFor: count [
-	"A window has `2^n - 16` bytes, so that 2^n items are enough for any data."
 
-	| size larger |
-	size := 1 bitShift: ((count min: window) - 1) highBit.
+	| size grown |
+	size := self roomFor: count.
 	size <= previous size ifTrue: [ ^ self ].
-	larger := WordArray new: size.
-	larger
+	grown := WordArray new: size.
+	grown
 		replaceFrom: 1
 		to: previous size
 		with: previous
 		startingAt: 1.
-	previous := larger.
+	previous := grown.
 	mask := size - 1
 ]
 

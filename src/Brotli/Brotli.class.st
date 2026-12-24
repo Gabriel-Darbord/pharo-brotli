@@ -40,11 +40,31 @@ Brotli class >> compress: aByteArray level: anInteger [
 		  contents
 ]
 
+{ #category : 'writing' }
+Brotli class >> compress: aByteArray level: anInteger dictionary: aBrotliDictionary [
+	"The reader needs the same dictionary."
+
+	^ BrotliEncoder new
+		  level: anInteger;
+		  dictionary: aBrotliDictionary;
+		  writeAll: aByteArray;
+		  contents
+]
+
 { #category : 'reading' }
 Brotli class >> decompress: aByteArray [
 	"Answer the original bytes. Signal a BrotliError if the data is wrong, or if there is something after its end."
 
 	^ (BrotliDecoder onBytes: aByteArray) decompress
+]
+
+{ #category : 'reading' }
+Brotli class >> decompress: aByteArray dictionary: aBrotliDictionary [
+	"Use the same dictionary as the writer. With another one, there is an error or a wrong result."
+
+	^ (BrotliDecoder onBytes: aByteArray)
+		  dictionary: aBrotliDictionary;
+		  decompress
 ]
 
 { #category : 'reading' }

@@ -45,7 +45,6 @@ Class {
 		'larger',
 		'mask',
 		'known',
-		'finder',
 		'wordTries',
 		'wordCount'
 	],
@@ -95,15 +94,17 @@ BrotliOptimalMatcher >> addLength: length distance: distance word: wordLength [
 
 { #category : 'collecting' }
 BrotliOptimalMatcher >> addPlacesBefore: position to: end [
-	"To compare more than 128 bytes would not change the trees, but needs much time where one byte is repeated."
+	"To compare more than 128 bytes would not change the trees, but needs much time where one byte is repeated. The last places cannot be compared so far yet, so only their first bytes are known."
 
 	known to: (position min: end - 128) - 1 do: [ :place |
 			self addShort: place.
 			self
 				climb: place
 				from: (self firstPlaceFor: place)
+				after: 0
 				upTo: 128
-				collect: false ]
+				collect: false ].
+	known to: (position min: end - 3) - 1 do: [ :place | self addShort: place ]
 ]
 
 { #category : 'collecting' }
@@ -133,8 +134,8 @@ BrotliOptimalMatcher >> addStart: place [
 ]
 
 { #category : 'collecting' }
-BrotliOptimalMatcher >> climb: position from: first upTo: limit collect: isCollecting [
-	"Make this place the root of its tree. The old root and what follows it are divided: what is smaller than the bytes here goes to one side, what is larger to the other. So all copies are on the way. Near the end, where less than 128 bytes can be compared, the tree stays as it is. Answer the length of the longest copy."
+BrotliOptimalMatcher >> climb: position from: first after: shortest upTo: limit collect: isCollecting [
+	"Make this place the root of its tree. The old root and what follows it are divided: what is smaller than the bytes here goes to one side, what is larger to the other. So all copies are on the way. Near the end, where less than 128 bytes can be compared, the tree stays as it is. Only copies longer than `shortest` are collected. Answer the length of the longest one."
 
 	| slot place longest tries isAdding smallerNode largerNode smallerSlot largerSlot smallerLength largerLength |
 	slot := (((buffer uint32AtOffset: position) * 16r9E3779B bitShift: -14) bitAnd: 65535) + 1.
@@ -147,7 +148,7 @@ BrotliOptimalMatcher >> climb: position from: first upTo: limit collect: isColle
 	largerNode := larger.
 	smallerSlot := largerSlot := (position bitAnd: mask) + 1.
 	smallerLength := largerLength := 0.
-	longest := 3.
+	longest := shortest max: 3.
 	tries := 64.
 	[ tries > 0 and: [ place >= first and: [ place < position ] ] ] whileTrue: [
 			| length node |
@@ -199,29 +200,34 @@ BrotliOptimalMatcher >> collectAt: position to: end [
 		           collectShort: (pairs at: (fourBytes bitAnd: 65535) + 1) - 1
 		           at: position
 		           from: first
-		           after: 1.
+		           after: 1
+		           upTo: end - position.
 	longest := self
 		           collectShort: (triples at: (((fourBytes bitAnd: 16rFFFFFF) * 16r9E3779B bitShift: -14) bitAnd: 65535) + 1) - 1
 		           at: position
 		           from: first
-		           after: longest.
+		           after: longest
+		           upTo: end - position.
 	self addShort: position.
-	longest := longest max: (self
-			            climb: position
-			            from: first
-			            upTo: end - position
-			            collect: true).
+	longest := self
+		           climb: position
+		           from: first
+		           after: longest
+		           upTo: end - position
+		           collect: true.
 	(finder isNotNil and: [ longest < 24 ]) ifTrue: [ self collectWordsAt: position after: longest upTo: end - position ].
 	^ longest
 ]
 
 { #category : 'collecting' }
-BrotliOptimalMatcher >> collectShort: place at: position from: first after: longest [
-	"Two or three bytes. When there are more, I find them later. Answer the length of the longest copy."
+BrotliOptimalMatcher >> collectShort: place at: position from: first after: longest upTo: limit [
+	"Two or three bytes, or more of them near the end, where the trees do not help. Answer the length of the longest copy."
 
 	| length |
 	(place >= first and: [ place < position ]) ifFalse: [ ^ longest ].
-	length := self lengthAt: place and: position upTo: 3.
+	length := self lengthAt: place and: position upTo: (limit < 128
+			           ifTrue: [ limit ]
+			           ifFalse: [ 3 ]).
 	length > longest ifFalse: [ ^ longest ].
 	self addLength: length distance: position - place word: 0.
 	^ length
@@ -348,13 +354,6 @@ BrotliOptimalMatcher >> findPath [
 	self makeCommands
 ]
 
-{ #category : 'accessing' }
-BrotliOptimalMatcher >> finder: aBrotliWordCollector [
-	"Look for words of the built-in dictionary too."
-
-	finder := aBrotliWordCollector
-]
-
 { #category : 'initialization' }
 BrotliOptimalMatcher >> initialize [
 
@@ -419,10 +418,9 @@ BrotliOptimalMatcher >> makeCommands [
 
 { #category : 'private' }
 BrotliOptimalMatcher >> makeRoomFor: count [
-	"A window has `2^n - 16` bytes, so that 2^n items are enough for any data."
 
 	| room grow |
-	room := 1 bitShift: ((count min: window) - 1) highBit.
+	room := self roomFor: count.
 	room <= smaller size ifTrue: [ ^ self ].
 	grow := [ :places |
 		        (WordArray new: room)

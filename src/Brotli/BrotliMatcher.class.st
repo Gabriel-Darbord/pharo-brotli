@@ -3,9 +3,12 @@ I find bytes that were there before, and make the commands that copy them. Each 
 
 - `buffer`: the bytes to write, and those before them, as far as they are kept. My places in it begin at 0.
 - `window`: how far back a copy can reach.
-- `prefixSize`: how many bytes at the beginning of the buffer are a dictionary of the user.
+- `prefixSize`: how many bytes at the beginning of the buffer come from the dictionary of the user.
+- `dictionarySize`: how many bytes that dictionary has. The distances of its words begin after them.
+- `period`: a power of 2. Two places that a copy can reach are never the same modulo this number, so it is enough for a table of places.
 - `commands`: what I found.
 - `table`: for the hash of some bytes, a place where they were.
+- `finder`: finds words of the dictionary. Nil if nobody asks for them.
 "
 Class {
 	#name : 'BrotliMatcher',
@@ -17,7 +20,9 @@ Class {
 		'commands',
 		'table',
 		'forgotten',
-		'dictionarySize'
+		'dictionarySize',
+		'period',
+		'finder'
 	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
@@ -49,11 +54,30 @@ BrotliMatcher >> commands [
 	^ commands
 ]
 
+{ #category : 'accessing' }
+BrotliMatcher >> dictionary: aBrotliDictionary prefixSize: anInteger [
+	"The buffer begins with so many bytes of the dictionary, the last ones that it has."
+
+	prefixSize := anInteger.
+	dictionarySize := aBrotliDictionary prefix size.
+	self setPeriod.
+	finder ifNil: [ ^ self ].
+	finder := (prefixSize = dictionarySize ifTrue: [ aBrotliDictionary firstVocabulary ]) ifNotNil: [ :vocabulary |
+		          finder class onVocabulary: vocabulary ]
+]
+
 { #category : 'matching' }
 BrotliMatcher >> findFrom: start to: end [
 	"Make the commands for these bytes, from `start` on and before `end`."
 
 	self subclassResponsibility
+]
+
+{ #category : 'accessing' }
+BrotliMatcher >> finder: aBrotliWordFinder [
+	"Look for words of the dictionary too."
+
+	finder := aBrotliWordFinder
 ]
 
 { #category : 'private' }
@@ -109,6 +133,20 @@ BrotliMatcher >> moveBy: count [
 	self move: table by: count
 ]
 
+{ #category : 'accessing' }
+BrotliMatcher >> period [
+	"When the buffer forgets bytes, it must be a multiple of this number."
+
+	^ period
+]
+
+{ #category : 'private' }
+BrotliMatcher >> roomFor: count [
+	"The size of a table with an item for each place that a copy can reach, when there are so many places."
+
+	^ (1 bitShift: (count - 1) highBit) min: period
+]
+
 { #category : 'private' }
 BrotliMatcher >> sameAt: place and: position from: known upTo: limit [
 	"How many bytes are the same at both places, at most `limit`. The first `known` of them are the same for sure."
@@ -122,8 +160,15 @@ BrotliMatcher >> sameAt: place and: position from: known upTo: limit [
 	^ length
 ]
 
+{ #category : 'private' }
+BrotliMatcher >> setPeriod [
+
+	period := 1 bitShift: (window + prefixSize - 1) highBit
+]
+
 { #category : 'accessing' }
 BrotliMatcher >> window: anInteger [
 
-	window := anInteger
+	window := anInteger.
+	self setPeriod
 ]

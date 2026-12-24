@@ -9,7 +9,11 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'words',
-		'transforms'
+		'transforms',
+		'wordFinder'
+	],
+	#classVars : [
+		'BuiltIn'
 	],
 	#category : 'Brotli-Dictionary',
 	#package : 'Brotli',
@@ -18,8 +22,15 @@ Class {
 
 { #category : 'accessing' }
 BrotliVocabulary class >> builtIn [
+	"What every reader knows."
 
-	^ BrotliDictionary builtIn vocabularies first
+	^ BuiltIn ifNil: [ BuiltIn := self words: BrotliWordList builtIn transforms: BrotliTransform builtIn ]
+]
+
+{ #category : 'cleanup' }
+BrotliVocabulary class >> cleanUp [
+
+	BuiltIn := nil
 ]
 
 { #category : 'instance creation' }
@@ -73,6 +84,13 @@ BrotliVocabulary >> valueAt: address length: length [
 			   length: length
 			   into: result
 			   after: 0)
+]
+
+{ #category : 'accessing' }
+BrotliVocabulary >> wordFinder [
+	"The tables with which a writer finds my words. I make them when somebody asks for the first time."
+
+	^ wordFinder ifNil: [ wordFinder := BrotliWordFinder new setVocabulary: self ]
 ]
 
 { #category : 'accessing' }

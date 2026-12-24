@@ -1,8 +1,9 @@
 Class {
 	#name : 'BrotliWordFinderTest',
 	#superclass : 'TestCase',
-	#category : 'Brotli-Tests',
-	#package : 'Brotli-Tests'
+	#category : 'Brotli-Tests-Dictionary',
+	#package : 'Brotli-Tests',
+	#tag : 'Dictionary'
 }
 
 { #category : 'tests' }
@@ -25,9 +26,11 @@ BrotliWordFinderTest >> assertWordAt: position of: bytes length: length wordLeng
 { #category : 'tests' }
 BrotliWordFinderTest >> bytes [
 
-	^ ('Time, please. THE DOCTYPE html <div class="left"> International and other things'
-	   , (String with: Character cr with: Character lf) , ' of the world, with the name of his mother. The Government, According to')
-		  asByteArray
+	^ ByteArray streamContents: [ :stream |
+			  stream
+				  nextPutAll: 'Time, please. THE DOCTYPE html <div class="left"> International and other things' asByteArray;
+				  nextPutAll: #[ 13 10 ];
+				  nextPutAll: ' of the world, with the name of his mother. The Government, According to' asByteArray ]
 ]
 
 { #category : 'tests' }
@@ -57,8 +60,11 @@ BrotliWordFinderTest >> testAllPlaces [
 { #category : 'tests' }
 BrotliWordFinderTest >> testCleanUp [
 
-	BrotliWordFinder cleanUp.
-	self assert: (BrotliWordFinder builtIn
+	| finder |
+	BrotliDictionary cleanUp.
+	BrotliVocabulary cleanUp.
+	finder := BrotliWordFinder builtIn.
+	self assert: (finder
 			 findAt: 0
 			 in: self bytes
 			 upTo: 12

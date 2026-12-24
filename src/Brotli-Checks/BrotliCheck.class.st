@@ -31,6 +31,23 @@ BrotliCheck >> addProblem: aString [
 		lf
 ]
 
+{ #category : 'private' }
+BrotliCheck >> dictionaryFrom: aRecord [
+	"The first byte says 1 for the format of RFC 9841, and 4 if the reference refuses the dictionary. Then there must be an error here too, and the data has no dictionary."
+
+	| content |
+	content := aRecord allButFirst.
+	(aRecord first bitAnd: 4) = 0 ifTrue: [
+			^ (aRecord first bitAnd: 1) = 0
+				  ifTrue: [ BrotliDictionary prefix: content ]
+				  ifFalse: [ BrotliDictionary serialized: content ] ].
+	[ BrotliDictionary serialized: content ]
+		on: BrotliError
+		do: [ ^ BrotliDictionary builtIn ].
+	self addProblem: 'the reference refuses this dictionary'.
+	^ BrotliDictionary builtIn
+]
+
 { #category : 'initialization' }
 BrotliCheck >> initialize [
 
@@ -44,12 +61,16 @@ BrotliCheck >> initialize [
 BrotliCheck >> judge: damagedName comparedTo: verdictsName [
 	"The verdict of the reference is empty if it refuses the data. Otherwise it is '1' and the bytes that it read."
 
-	^ self records: damagedName with: verdictsName do: [ :damaged :verdict |
-			  | result |
-			  result := [ '1' asByteArray , (Brotli decompress: damaged maximumSize: 1 << 26) ]
-				            on: BrotliError
-				            do: [ #[  ] ].
-			  result = verdict ]
+	^ self
+		  recordsOf: {
+				  damagedName.
+				  verdictsName }
+		  do: [ :records |
+				  | result |
+				  result := [ '1' asByteArray , (Brotli decompress: records first maximumSize: 1 << 26) ]
+					            on: BrotliError
+					            do: [ #[  ] ].
+				  result = records second ]
 ]
 
 { #category : 'private' }
@@ -75,7 +96,29 @@ BrotliCheck >> note: aBlock [
 BrotliCheck >> read: packedName comparedTo: originalsName [
 	"Each packed record must give its original."
 
-	^ self records: packedName with: originalsName do: [ :packed :original | (Brotli decompress: packed) = original ]
+	^ self
+		  recordsOf: {
+				  packedName.
+				  originalsName }
+		  do: [ :records | (Brotli decompress: records first) = records second ]
+]
+
+{ #category : 'checks' }
+BrotliCheck >> read: packedName comparedTo: originalsName dictionaries: dictionariesName [
+	"The same with dictionaries of the user. Some of the data has a large window."
+
+	^ self
+		  recordsOf: {
+				  packedName.
+				  originalsName.
+				  dictionariesName }
+		  do: [ :records |
+				  | stream |
+				  stream := (BrotliReadStream onBytes: records first)
+					            allowsLargeWindow: (records third first bitAnd: 2) > 0;
+					            dictionary: (self dictionaryFrom: records third);
+					            yourself.
+				  stream upToEnd = records second ]
 ]
 
 { #category : 'checks' }
@@ -84,35 +127,40 @@ BrotliCheck >> readInPieces: packedName comparedTo: originalsName [
 
 	| random |
 	random := Random seed: 1.
-	^ self records: packedName with: originalsName do: [ :packed :original |
-			  | stream position isRight |
-			  stream := BrotliReadStream on: packed readStream pieceSize: 1 << (random nextInteger: 17) - 1.
-			  position := 0.
-			  isRight := true.
-			  [ isRight and: [ stream atEnd not ] ] whileTrue: [
-					  | piece |
-					  piece := stream next: (random nextInteger: 100000).
-					  isRight := position + piece size <= original size and: [
-						             piece = (original copyFrom: position + 1 to: position + piece size) ].
-					  position := position + piece size ].
-			  isRight and: [ position = original size ] ]
+	^ self
+		  recordsOf: {
+				  packedName.
+				  originalsName }
+		  do: [ :records |
+				  | original stream position isRight |
+				  original := records second.
+				  stream := BrotliReadStream on: records first readStream pieceSize: 1 << (random nextInteger: 17) - 1.
+				  position := 0.
+				  isRight := true.
+				  [ isRight and: [ stream atEnd not ] ] whileTrue: [
+						  | piece |
+						  piece := stream next: (random nextInteger: 100000).
+						  isRight := position + piece size <= original size and: [
+							             piece = (original copyFrom: position + 1 to: position + piece size) ].
+						  position := position + piece size ].
+				  isRight and: [ position = original size ] ]
 ]
 
 { #category : 'private' }
-BrotliCheck >> records: firstName with: secondName do: aBlock [
-	"The block tells if two records with the same number are right together."
+BrotliCheck >> recordsOf: names do: aBlock [
+	"The block gets an array with a record of each file, and tells if they are right together."
 
-	| slowest |
+	| streams slowest |
 	slowest := 0.
-	firstName asFileReference binaryReadStreamDo: [ :first |
-			secondName asFileReference binaryReadStreamDo: [ :second |
-					[ first atEnd ] whileFalse: [
-							| one other time |
-							one := self nextRecordOf: first.
-							other := self nextRecordOf: second.
-							time := [ self note: [ aBlock value: one value: other ] ] millisecondsToRun.
-							slowest := slowest max: time ].
-					second atEnd ifFalse: [ self addProblem: 'the second file has more records' ] ] ].
+	streams := names collect: [ :name | name asFileReference binaryReadStream ].
+	[
+		[ streams first atEnd ] whileFalse: [
+				| records time |
+				records := streams collect: [ :stream | self nextRecordOf: stream ].
+				time := [ self note: [ aBlock value: records ] ] millisecondsToRun.
+				slowest := slowest max: time ].
+		(streams allSatisfy: [ :stream | stream atEnd ]) ifFalse: [ self addProblem: 'the files do not have the same number of records' ] ]
+		ensure: [ streams do: [ :stream | stream close ] ].
 	report << ('{1} records, the slowest took {2} ms, {3} wrong' format: {
 			 count.
 			 slowest.
@@ -124,38 +172,32 @@ BrotliCheck >> records: firstName with: secondName do: aBlock [
 BrotliCheck >> write: originalsName to: packedName level: anInteger [
 	"The scripts tell if the reference reads what Pharo writes here."
 
-	^ self write: originalsName to: packedName using: [ :original | Brotli compress: original level: anInteger ]
+	^ self writeRecordsOf: { originalsName } to: packedName using: [ :records | Brotli compress: records first level: anInteger ]
 ]
 
-{ #category : 'private' }
-BrotliCheck >> write: originalsName to: packedName using: aBlock [
+{ #category : 'checks' }
+BrotliCheck >> write: originalsName to: packedName level: anInteger dictionaries: dictionariesName [
+	"The same with dictionaries of the user."
 
-	| slowest total |
-	slowest := total := 0.
-	packedName asFileReference ensureDelete.
-	originalsName asFileReference binaryReadStreamDo: [ :originals |
-			packedName asFileReference binaryWriteStreamDo: [ :output |
-					[ originals atEnd ] whileFalse: [
-							| original packed time |
-							original := self nextRecordOf: originals.
-							time := [
-								        self note: [
-										        packed := #[  ].
-										        packed := aBlock value: original.
-										        true ] ] millisecondsToRun.
-							slowest := slowest max: time.
-							total := total + time.
-							output
-								nextPutAll: ((ByteArray new: 4)
-										 unsignedLongAt: 1 put: packed size bigEndian: false;
-										 yourself);
-								nextPutAll: packed ] ] ].
-	report << ('{1} records in {2} ms, the slowest took {3} ms, {4} wrong' format: {
-			 count.
-			 total.
-			 slowest.
-			 wrong }).
-	^ report contents
+	^ self
+		  writeRecordsOf: {
+				  originalsName.
+				  dictionariesName }
+		  to: packedName
+		  using: [ :records |
+				  | encoder isLarge |
+				  isLarge := (records second first bitAnd: 2) > 0.
+				  encoder := BrotliEncoder new.
+				  encoder
+					  level: anInteger;
+					  allowsLargeWindow: isLarge;
+					  windowWidth: (isLarge
+							   ifTrue: [ 25 + (records first size \\ 6) ]
+							   ifFalse: [ 10 + (records first size \\ 15) ]);
+					  dictionary: (self dictionaryFrom: records second);
+					  nextPutAll: records first;
+					  finish.
+				  encoder contents ]
 ]
 
 { #category : 'checks' }
@@ -164,9 +206,10 @@ BrotliCheck >> writeInPieces: originalsName to: packedName level: anInteger [
 
 	| random |
 	random := Random seed: 1.
-	^ self write: originalsName to: packedName using: [ :original |
+	^ self writeRecordsOf: { originalsName } to: packedName using: [ :records |
 			  ByteArray streamContents: [ :bytes |
-					  | stream position |
+					  | original stream position |
+					  original := records first.
 					  stream := BrotliWriteStream on: bytes level: anInteger.
 					  position := 0.
 					  [ position < original size ] whileTrue: [
@@ -176,4 +219,25 @@ BrotliCheck >> writeInPieces: originalsName to: packedName level: anInteger [
 							  position := position + size.
 							  (random nextInteger: 10) = 1 ifTrue: [ stream flush ] ].
 					  stream finish ] ]
+]
+
+{ #category : 'private' }
+BrotliCheck >> writeRecordsOf: names to: packedName using: aBlock [
+	"The block answers the bytes of the new record. After an error, that record is empty."
+
+	packedName asFileReference ensureDelete.
+	^ packedName asFileReference binaryWriteStreamDo: [ :output |
+			  self recordsOf: names do: [ :records |
+					  | packed |
+					  packed := [ aBlock value: records ]
+						            on: Error
+						            do: [ :error |
+								            self addProblem: error description.
+								            #[  ] ].
+					  output
+						  nextPutAll: ((ByteArray new: 4)
+								   unsignedLongAt: 1 put: packed size bigEndian: false;
+								   yourself);
+						  nextPutAll: packed.
+					  true ] ]
 ]

@@ -2,6 +2,17 @@
 I am what a reader and a writer know before the first byte.
 
 `BrotliDictionary builtIn` has the words of RFC 7932, and nothing else. All Brotli data uses it, unless both sides agree on another one.
+
+A dictionary of the user (RFC 9841) helps where many small texts are alike, or where the reader has an older version of the data. Both sides need the same one.
+
+	| dictionary packed |
+	dictionary := BrotliDictionary prefix: '{""name"": """", ""address"": """"}' asByteArray.
+	packed := Brotli compress: '{""name"": ""Ada"", ""address"": ""London""}' asByteArray level: 3 dictionary: dictionary.
+	(Brotli decompress: packed dictionary: dictionary) utf8Decoded
+
+- `prefix`: bytes that are as if they were just before the data.
+- `vocabularies`: words with transformations. Without a dictionary of the user there is only the built-in one.
+- `contextMap`: for each of 64 contexts, the vocabulary that has the first addresses. Nil if that is always the first one.
 "
 Class {
 	#name : 'BrotliDictionary',
@@ -42,16 +53,27 @@ BrotliDictionary class >> largestAddition [
 BrotliDictionary class >> prefix: aByteArray [
 	"Answer a dictionary with these bytes and with the words that every reader knows. The writer can copy from the bytes as if they were just before the data."
 
-	^ self
-		  prefix: aByteArray
-		  vocabularies: { (BrotliVocabulary words: BrotliWordList builtIn transforms: BrotliTransform builtIn) }
-		  contextMap: nil
+	^ self prefix: aByteArray vocabularies: { BrotliVocabulary builtIn } contextMap: nil
 ]
 
 { #category : 'instance creation' }
 BrotliDictionary class >> prefix: aByteArray vocabularies: aCollection contextMap: anotherByteArray [
 
 	^ self new setPrefix: aByteArray vocabularies: aCollection contextMap: anotherByteArray
+]
+
+{ #category : 'instance creation' }
+BrotliDictionary class >> serialized: aByteArray [
+	"Read a dictionary in the format of RFC 9841, section 5. It can have its own words and transformations too. Signal a BrotliError if it is wrong."
+
+	^ (BrotliDictionaryReader on: aByteArray) readDictionary
+]
+
+{ #category : 'accessing' }
+BrotliDictionary >> firstVocabulary [
+	"Its words have the first addresses, whatever is before them in the data. Nil if that depends on the data. A writer looks only for these words."
+
+	^ contextMap ifNil: [ vocabularies first ] ifNotNil: [ nil ]
 ]
 
 { #category : 'accessing' }

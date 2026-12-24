@@ -1,8 +1,9 @@
 Class {
 	#name : 'BrotliClusteringTest',
 	#superclass : 'TestCase',
-	#category : 'Brotli-Tests',
-	#package : 'Brotli-Tests'
+	#category : 'Brotli-Tests-Writing',
+	#package : 'Brotli-Tests',
+	#tag : 'Writing'
 }
 
 { #category : 'tests' }

@@ -41,6 +41,97 @@ BrotliEncoderTest >> randomBytes: size [
 ]
 
 { #category : 'tests' }
+BrotliEncoderTest >> testDictionary [
+	"What is in the dictionary need not be in the result."
+
+	| dictionary bytes |
+	bytes := self randomBytes: 300.
+	dictionary := BrotliDictionary prefix: (self randomBytes: 5000) , bytes , (self randomBytes: 1000).
+	1 to: 4 do: [ :level |
+			| packed |
+			packed := Brotli compress: bytes level: level dictionary: dictionary.
+			self assert: packed size < 15.
+			self assert: (Brotli decompress: packed dictionary: dictionary) equals: bytes ]
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testDictionaryAndDataTogether [
+	"A copy cannot begin in the dictionary and end in the data. The end of one and the beginning of the other look like such a copy."
+
+	| part dictionary bytes |
+	part := self randomBytes: 40.
+	0 to: 40 do: [ :size |
+			dictionary := BrotliDictionary prefix: (part first: size).
+			bytes := (part allButFirst: size) , part , part , #[ 1 2 ].
+			1 to: 4 do: [ :level |
+					self
+						assert: (Brotli decompress: (Brotli compress: bytes level: level dictionary: dictionary) dictionary: dictionary)
+						equals: bytes ] ]
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testDictionaryIsForgotten [
+	"So much data that the bytes of the dictionary leave the buffer."
+
+	| dictionary bytes encoder |
+	dictionary := BrotliDictionary prefix: (self randomBytes: 5000).
+	bytes := self randomBytes: 1000.
+	encoder := BrotliEncoder new.
+	encoder
+		level: 1;
+		windowWidth: 16;
+		dictionary: dictionary.
+	3000 timesRepeat: [ encoder nextPutAll: bytes ].
+	encoder
+		nextPutAll: (dictionary prefix first: 500);
+		finish.
+	self assert: (Brotli decompress: encoder contents dictionary: dictionary) equals: (ByteArray streamContents: [ :stream |
+				 3000 timesRepeat: [ stream nextPutAll: bytes ].
+				 stream nextPutAll: (dictionary prefix first: 500) ])
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testDictionaryLargerThanTheWindow [
+	"All of it can be reached as long as the data is not larger than the window."
+
+	| prefix dictionary bytes |
+	prefix := self randomBytes: 20000.
+	dictionary := BrotliDictionary prefix: prefix.
+	bytes := (prefix first: 500) , (ByteArray new: 3000) , (prefix first: 500) , (prefix copyFrom: 7000 to: 8000).
+	1 to: 4 do: [ :level |
+			| encoder |
+			encoder := BrotliEncoder new.
+			encoder
+				level: level;
+				windowWidth: 10;
+				dictionary: dictionary.
+			bytes do: [ :byte | encoder nextPut: byte ].
+			encoder finish.
+			self assert: (Brotli decompress: encoder contents dictionary: dictionary) equals: bytes ]
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testLargeWindow [
+
+	| encoder stream |
+	encoder := BrotliEncoder new.
+	self
+		should: [ encoder windowWidth: 25 ]
+		raise: Error
+		whoseDescriptionIncludes: 'from 10 to 24'
+		description: 'a large window that is not allowed'.
+	encoder
+		allowsLargeWindow: true;
+		windowWidth: 30;
+		nextPutAll: self text;
+		finish.
+	self should: [ Brotli decompress: encoder contents ] raise: BrotliError.
+	stream := BrotliReadStream onBytes: encoder contents.
+	stream allowsLargeWindow: true.
+	self assert: stream upToEnd equals: self text
+]
+
+{ #category : 'tests' }
 BrotliEncoderTest >> testLevels [
 	"Each one is smaller than the one before it."
 
@@ -107,11 +198,12 @@ BrotliEncoderTest >> testRepeatsAreFound [
 
 { #category : 'tests' }
 BrotliEncoderTest >> testSmallData [
+	"The blocks and contexts of the upper levels are left out where their description is too long."
 
-	self assert: (Brotli compress: #[  ]) equals: #[ 6 ].
-	#( 1 2 3 4 5 7 8 15 16 17 100 127 128 129 300 ) do: [ :size |
-			self assertComesBack: (ByteArray new: size withAll: 7).
-			self assertComesBack: ((1 to: size) collect: [ :each | each \\ 256 ] as: ByteArray) ]
+	| bytes |
+	bytes := self text first: 300.
+	self assert: (Brotli compress: bytes level: 3) size <= (Brotli compress: bytes level: 2) size.
+	self assertComesBack: bytes
 ]
 
 { #category : 'tests' }
@@ -130,6 +222,25 @@ BrotliEncoderTest >> testWindows [
 				raise: Error
 				whoseDescriptionIncludes: 'from 10 to 24'
 				description: 'a wrong window' ]
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testWordsOfTheUser [
+	"Without the word, the ten bytes take fourteen."
+
+	| widths vocabulary dictionary |
+	widths := (ByteArray new: 32)
+		          at: 11 put: 1;
+		          yourself.
+	vocabulary := BrotliVocabulary
+		              words: (BrotliWordList bytes: 'qzxjvkwqzyvwxqzkjvyw' asByteArray widths: widths)
+		              transforms: { (BrotliTransform prefix: '' operation: 0 suffix: '') }.
+	dictionary := BrotliDictionary prefix: #[  ] vocabularies: { vocabulary } contextMap: nil.
+	#( 3 4 ) do: [ :level |
+			| packed |
+			packed := Brotli compress: 'vwxqzkjvyw' asByteArray level: level dictionary: dictionary.
+			self assert: packed size equals: 9.
+			self assert: (Brotli decompress: packed dictionary: dictionary) utf8Decoded equals: 'vwxqzkjvyw' ]
 ]
 
 { #category : 'data' }

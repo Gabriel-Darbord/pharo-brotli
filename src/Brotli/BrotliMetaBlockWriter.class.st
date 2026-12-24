@@ -5,6 +5,8 @@ I write the commands and the literals of one meta-block with prefix codes that a
 
 - `isSimple`: there is one code for each kind of symbols. Otherwise I choose blocks and contexts too.
 - `isThorough`: I also try blocks that begin and end anywhere, see `BrotliFineSplitter`.
+- `origin`: the place of the first byte of all data in the buffer. Before it are bytes of a dictionary.
+- `distanceSymbolCount`: how many symbols there are for distances.
 "
 Class {
 	#name : 'BrotliMetaBlockWriter',
@@ -22,7 +24,9 @@ Class {
 		'isSimple',
 		'literalBytes',
 		'distanceContexts',
-		'isThorough'
+		'isThorough',
+		'origin',
+		'distanceSymbolCount'
 	],
 	#pools : [
 		'BrotliConstants'
@@ -141,7 +145,16 @@ BrotliMetaBlockWriter >> collectSymbols [
 					distanceSymbols at: count put: symbol.
 					distanceContexts at: count put: ((copyLengths at: index) - 2 min: 3) ] ].
 	copies := BrotliSymbols on: commandSymbols size: commands size alphabetSize: 704.
-	distances := BrotliSymbols on: distanceSymbols size: count alphabetSize: 64
+	distances := BrotliSymbols on: distanceSymbols size: count alphabetSize: distanceSymbolCount
+]
+
+{ #category : 'accessing' }
+BrotliMetaBlockWriter >> isLargeWindow: aBoolean [
+	"There are more symbols for distances then, see BrotliDistanceAlphabet."
+
+	distanceSymbolCount := aBoolean
+		                       ifTrue: [ 140 ]
+		                       ifFalse: [ 64 ]
 ]
 
 { #category : 'accessing' }
@@ -175,10 +188,10 @@ BrotliMetaBlockWriter >> literalContexts [
 			size := insertLengths at: index.
 			size > 0 ifTrue: [
 					| lastByte byteBefore |
-					lastByte := position > 0
+					lastByte := position > origin
 						            ifTrue: [ buffer at: position ]
 						            ifFalse: [ 0 ].
-					byteBefore := position > 1
+					byteBefore := position > (origin + 1)
 						              ifTrue: [ buffer at: position - 1 ]
 						              ifFalse: [ 0 ].
 					position + 1 to: position + size do: [ :place |
@@ -190,33 +203,41 @@ BrotliMetaBlockWriter >> literalContexts [
 	^ contexts
 ]
 
+{ #category : 'accessing' }
+BrotliMetaBlockWriter >> origin: anInteger [
+	"The place of the first byte of the data in the buffer. What is before it does not count for the contexts."
+
+	origin := anInteger
+]
+
 { #category : 'initialization' }
 BrotliMetaBlockWriter >> setOutput: aBitWriter [
 
 	output := aBitWriter.
 	isSimple := true.
 	isThorough := false.
-	contextMode := 0
+	contextMode := origin := 0.
+	distanceSymbolCount := 64
 ]
 
 { #category : 'writing' }
 BrotliMetaBlockWriter >> write: someCommands of: aByteArray from: first to: last isLast: isLast [
 	"The places in the buffer begin at 0. The byte at `last` is not in the meta-block."
 
+	| mark simple |
 	commands := someCommands.
 	buffer := aByteArray.
 	start := first.
-	self
-		collectSymbols;
-		collectLiterals.
-	isSimple ifFalse: [ self chooseBlocks ].
-	literals makeCodes.
-	copies makeCodes.
-	distances makeCodes.
-	self
-		writeHeaderFor: last - first isLast: isLast isStored: false;
-		writeCodes;
-		writeCommands
+	(isSimple or: [ last - first > 16384 ]) ifTrue: [ ^ self writeTo: last isLast: isLast isSimple: isSimple ].
+	"For little data, the description of blocks and contexts can be longer than what they save."
+	mark := output mark.
+	self writeTo: last isLast: isLast isSimple: true.
+	simple := output widthSince: mark.
+	output goBackTo: mark.
+	self writeTo: last isLast: isLast isSimple: false.
+	(output widthSince: mark) > simple ifFalse: [ ^ self ].
+	output goBackTo: mark.
+	self writeTo: last isLast: isLast isSimple: true
 ]
 
 { #category : 'writing' }
@@ -296,4 +317,20 @@ BrotliMetaBlockWriter >> writeStored: aByteArray from: first to: last [
 	output
 		fillByte;
 		writeBytes: aByteArray from: first + 1 to: last
+]
+
+{ #category : 'private' }
+BrotliMetaBlockWriter >> writeTo: last isLast: isLast isSimple: hasOneCode [
+
+	self
+		collectSymbols;
+		collectLiterals.
+	hasOneCode ifFalse: [ self chooseBlocks ].
+	literals makeCodes.
+	copies makeCodes.
+	distances makeCodes.
+	self
+		writeHeaderFor: last - start isLast: isLast isStored: false;
+		writeCodes;
+		writeCommands
 ]

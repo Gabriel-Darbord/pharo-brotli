@@ -52,7 +52,7 @@ BrotliCosts >> guessFor: buffer from: start to: end [
 	| histogram |
 	self
 		setCommandCosts: ((0 to: 703) collect: [ :symbol | self widthOf: 11 + symbol ])
-		distanceCosts: ((0 to: 63) collect: [ :symbol | self widthOf: 20 + symbol ]).
+		distanceCosts: ((0 to: 139) collect: [ :symbol | self widthOf: 20 + symbol ]).
 	histogram := BrotliHistogram ofSize: 256.
 	histogram addAll: buffer from: start + 1 to: end.
 	self
@@ -68,7 +68,7 @@ BrotliCosts >> learnFrom: commands in: buffer from: start to: end [
 	| literals symbols distances position |
 	literals := BrotliHistogram ofSize: 256.
 	symbols := BrotliHistogram ofSize: 704.
-	distances := BrotliHistogram ofSize: 64.
+	distances := BrotliHistogram ofSize: 140.
 	position := start.
 	1 to: commands size do: [ :index |
 			symbols add: (commands symbolAt: index).
