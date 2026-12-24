@@ -1,0 +1,15 @@
+SmalltalkCISpec {
+  #loading : [
+    SCIMetacelloLoadSpec {
+      #baseline : 'Brotli',
+      #directory : 'src',
+      #load : [ 'all' ],
+      #ignoreImage : true,
+      #onConflict : #useIncoming,
+      #onUpgrade : #useIncoming
+    }
+  ],
+  #testing : {
+    #packages : [ 'Brotli-Tests', 'Brotli-Zinc-Tests', 'Brotli-Inspector-Tests' ]
+  }
+}

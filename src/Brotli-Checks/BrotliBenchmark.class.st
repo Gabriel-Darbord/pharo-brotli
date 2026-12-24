@@ -23,6 +23,22 @@ BrotliBenchmark class >> tableFor: aFileReference [
 		   yourself) table
 ]
 
+{ #category : 'measuring' }
+BrotliBenchmark class >> writeSizesOf: originalsName to: sizesName [
+	"One line for each record: the size with gzip in Pharo, and with each level. `checks/sizes.py` makes a table of them."
+
+	sizesName asFileReference writeStreamDo: [ :sizes |
+			originalsName asFileReference binaryReadStreamDo: [ :originals |
+					[ originals atEnd ] whileFalse: [
+							| benchmark |
+							benchmark := self new
+								             setBytes: (originals next: ((originals next: 4) unsignedLongAt: 1 bigEndian: false));
+								             yourself.
+							sizes
+								<< (benchmark sizes joinUsing: ' ');
+								lf ] ] ]
+]
+
 { #category : 'private' }
 BrotliBenchmark >> gzip [
 
@@ -38,6 +54,12 @@ BrotliBenchmark >> gzip [
 BrotliBenchmark >> setBytes: aByteArray [
 
 	bytes := aByteArray
+]
+
+{ #category : 'measuring' }
+BrotliBenchmark >> sizes [
+
+	^ { self gzip size } , ((1 to: 4) collect: [ :level | (Brotli compress: bytes level: level) size ])
 ]
 
 { #category : 'measuring' }

@@ -1,5 +1,5 @@
 "
-I compare Pharo with the reference implementation on many inputs. The inputs and what the reference makes of them are in files that the scripts in the folder `checks` write. Read `docs/checks.md` to run everything.
+I compare Pharo with the reference implementation on many inputs. The inputs and what the reference makes of them are in files that the scripts in the folder `checks` write. Read `docs/development.md` to run everything.
 
 	BrotliCheck new read: 'packed.records' comparedTo: 'originals.records'
 

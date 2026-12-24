@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Keeps the commits the workflows pin their actions to current, in one pull
+  # request a month. The version of google/brotli in checks/ does not move by
+  # itself: it is the one this library is checked against.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
