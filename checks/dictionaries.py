@@ -203,15 +203,24 @@ def make(count, seed, dictionaries_name, originals_name, packed_name):
             dictionary = bytes([kind | WRONG]) + dictionary[1:]
         width = rng.randint(10, 30 if kind & LARGE else 24)
         dictionaries.append(dictionary)
-        originals.append(data)
-        result = pack(data, usable(dictionary), number % 12, width)
-        if read(result, usable(dictionary), len(data)) != data:
-            raise ValueError(f"the library does not read what it wrote in record {number}")
+        # With a few dictionaries, version 1.2.1 writes a word that the dictionary does not have at that
+        # place. If its own reader gives other bytes of the same size, Pharo must give them too. If it
+        # refuses the data, the next quality writes it.
+        original = None
+        for quality in range(number % 12, number % 12 + 12):
+            result = pack(data, usable(dictionary), quality % 12, width)
+            original = read(result, usable(dictionary), len(data))
+            if original == data:
+                break
+            print(f"record {number}: the library does not read what it wrote with quality {quality % 12}")
+            if original is not None:
+                break
+        originals.append(original)
         packed.append(result)
     records.write(dictionaries_name, dictionaries)
     records.write(originals_name, originals)
     records.write(packed_name, packed)
-    print(f"{count} records, {sum(each[0] & WRONG > 0 for each in dictionaries)} dictionaries are wrong")
+    print(f"{count} records, the reference refuses {sum(each[0] & WRONG > 0 for each in dictionaries)} dictionaries")
 
 
 def unpack(dictionaries, packed, originals):
