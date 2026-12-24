@@ -10,6 +10,7 @@
 set -euo pipefail
 vm=$1
 image=$2
+if command -v cygpath > /dev/null; then image=$(cygpath -w "$image"); fi
 reference=$(cd "$3" && pwd)
 count=${4:-2000}
 levels=${5:-1 2 3 4}
