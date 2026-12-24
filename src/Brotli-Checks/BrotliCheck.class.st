@@ -122,6 +122,33 @@ BrotliCheck >> read: packedName comparedTo: originalsName dictionaries: dictiona
 ]
 
 { #category : 'checks' }
+BrotliCheck >> read: packedName repeats: originalName [
+	"The packed file has the original again and again, and can be much larger than the memory. Tell how much the memory of the image grew."
+
+	| before most total time |
+	Smalltalk garbageCollect.
+	before := most := Smalltalk vm memorySize.
+	total := 0.
+	time := [
+		        packedName asFileReference binaryReadStreamDo: [ :packed |
+				        originalName asFileReference binaryReadStreamDo: [ :original |
+						        | stream |
+						        stream := BrotliReadStream on: packed.
+						        [ stream atEnd ] whileFalse: [
+								        | piece |
+								        original atEnd ifTrue: [ original position: 0 ].
+								        piece := original next: 65536.
+								        piece := piece first: (piece size min: 1 << 30 - total).
+								        (stream next: piece size) = piece ifFalse: [ ^ 'The bytes are different after {1}' format: { total } ].
+								        total := total + piece size.
+								        most := most max: Smalltalk vm memorySize ] ] ] ] timeToRun.
+	^ '{1} bytes in {2}, and the memory grew by {3} bytes' format: {
+			  total.
+			  time.
+			  (most - before) }
+]
+
+{ #category : 'checks' }
 BrotliCheck >> readInPieces: packedName comparedTo: originalsName [
 	"The same with a stream. It takes pieces of different sizes, and gives pieces of other sizes."
 

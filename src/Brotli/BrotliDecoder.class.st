@@ -422,15 +422,19 @@ BrotliDecoder >> readCodes [
 
 { #category : 'commands' }
 BrotliDecoder >> readCommand [
-	"RFC 7932, section 5. The first 128 symbols use the last distance again."
+	"RFC 7932, section 5. The first 128 symbols use the last distance again. Most commands have no additional bits."
 
-	| symbol |
+	| place width |
 	commandsInBlock = 0 ifTrue: [ self switchCommandBlock ].
 	commandsInBlock := commandsInBlock - 1.
-	symbol := self readSymbol: commandTable.
-	usesLastDistance := symbol < 128.
-	literalsLeft := (InsertBases at: symbol + 1) + (self readBits: (InsertWidths at: symbol + 1)).
-	copyLength := (CopyBases at: symbol + 1) + (self readBits: (CopyWidths at: symbol + 1)).
+	place := (self readSymbol: commandTable) + 1.
+	usesLastDistance := place <= 128.
+	literalsLeft := InsertBases at: place.
+	width := InsertWidths at: place.
+	width > 0 ifTrue: [ literalsLeft := literalsLeft + (self readBits: width) ].
+	copyLength := CopyBases at: place.
+	width := CopyWidths at: place.
+	width > 0 ifTrue: [ copyLength := copyLength + (self readBits: width) ].
 	self take: literalsLeft
 ]
 
@@ -562,18 +566,38 @@ BrotliDecoder >> readLiterals [
 
 { #category : 'commands' }
 BrotliDecoder >> readLiteralsInContext: count [
-	"The two bytes before a literal choose its code."
+	"The two bytes before a literal choose its code. For the rest, see readPlainLiterals:."
 
-	| last before |
+	| last before word left entry length table |
 	last := self byteBefore: 1.
 	before := self byteBefore: 2.
+	word := bits.
+	left := bitCount.
 	outputEnd + 1 to: outputEnd + count do: [ :place |
-			| literal |
-			literal := self readSymbol:
-				           (literalTables at: ((lastByteContexts at: last + 1) bitOr: (byteBeforeContexts at: before + 1)) + 1).
-			output at: place put: literal.
+			table := literalTables at: ((lastByteContexts at: last + 1) bitOr: (byteBeforeContexts at: before + 1)) + 1.
+			left < 15 ifTrue: [
+					index + 4 <= limit
+						ifTrue: [
+								word := word + ((buffer uint32AtOffset: index) bitShift: left).
+								index := index + 4.
+								left := left + 32 ]
+						ifFalse: [
+								bits := word.
+								bitCount := left.
+								self fillForSymbol: table.
+								word := bits.
+								left := bitCount ] ].
+			entry := table at: (word bitAnd: 511) + 1.
+			entry < 0 ifTrue: [
+				entry := table at: (0 - entry bitShift: -4) + ((word bitShift: -9) bitAnd: (1 bitShift: (0 - entry bitAnd: 15)) - 1) ].
+			length := entry bitAnd: 15.
+			word := word bitShift: 0 - length.
+			left := left - length.
 			before := last.
-			last := literal ]
+			last := entry bitShift: -4.
+			output at: place put: last ].
+	bits := word.
+	bitCount := left
 ]
 
 { #category : 'steps' }
