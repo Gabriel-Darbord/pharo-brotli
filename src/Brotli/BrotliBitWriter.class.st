@@ -53,6 +53,15 @@ BrotliBitWriter >> flushTo: aBinaryStream [
 	position := 0
 ]
 
+{ #category : 'writing' }
+BrotliBitWriter >> goBackTo: aMark [
+	"Forget what was written after the mark."
+
+	position := aMark at: 1.
+	bits := aMark at: 2.
+	bitCount := aMark at: 3
+]
+
 { #category : 'private' }
 BrotliBitWriter >> grow: count [
 	"Make room for so many bytes more."
@@ -75,6 +84,29 @@ BrotliBitWriter >> initialize [
 	position := 0.
 	bits := 0.
 	bitCount := 0
+]
+
+{ #category : 'accessing' }
+BrotliBitWriter >> isAtWholeByte [
+
+	^ (bitCount bitAnd: 7) = 0
+]
+
+{ #category : 'accessing' }
+BrotliBitWriter >> mark [
+	"Where I am, for `goBackTo:`. It is good until the next `flushTo:`."
+
+	^ {
+		  position.
+		  bits.
+		  bitCount }
+]
+
+{ #category : 'accessing' }
+BrotliBitWriter >> widthSince: aMark [
+	"How many bits were written after the mark."
+
+	^ self bitPosition - ((aMark at: 1) * 8) - (aMark at: 3)
 ]
 
 { #category : 'writing' }

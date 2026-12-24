@@ -19,6 +19,15 @@ Class {
 	#tag : 'Base'
 }
 
+{ #category : 'writing' }
+Brotli class >> compress: aByteArray [
+	"Answer the bytes in Brotli."
+
+	^ BrotliEncoder new
+		  writeAll: aByteArray;
+		  contents
+]
+
 { #category : 'reading' }
 Brotli class >> decompress: aByteArray [
 	"Answer the original bytes. Signal a BrotliError if the data is wrong, or if there is something after its end."
