@@ -48,6 +48,21 @@ BrotliCheck >> dictionaryFrom: aRecord [
 	^ BrotliDictionary builtIn
 ]
 
+{ #category : 'private' }
+BrotliCheck >> does: aStream signalAgain: anError [
+	"There is no second error if only something after the data was wrong. Then the stream stays at its end."
+
+	| position |
+	position := aStream position.
+	2 timesRepeat: [
+			| description |
+			description := [ (aStream next: 100) ifEmpty: [ 'after the end' ] ifNotEmpty: [ 'more bytes' ] ]
+				               on: BrotliError
+				               do: [ :error | error description ].
+			(anError description includesSubstring: description) ifFalse: [ ^ false ] ].
+	^ aStream position = position
+]
+
 { #category : 'initialization' }
 BrotliCheck >> initialize [
 
@@ -70,6 +85,32 @@ BrotliCheck >> judge: damagedName comparedTo: verdictsName [
 				  result := [ '1' asByteArray , (Brotli decompress: records first maximumSize: 1 << 26) ]
 					            on: BrotliError
 					            do: [ #[  ] ].
+				  result = records second ]
+]
+
+{ #category : 'checks' }
+BrotliCheck >> judgeInPieces: damagedName comparedTo: verdictsName [
+	"The same with a stream, and with somebody who reads on after an error. The same error must come again, and no more bytes."
+
+	| random |
+	random := Random seed: 1.
+	^ self
+		  recordsOf: {
+				  damagedName.
+				  verdictsName }
+		  do: [ :records |
+				  | stream result |
+				  stream := BrotliReadStream on: records first readStream pieceSize: (random nextInteger: 300).
+				  stream maximumSize: 1 << 26.
+				  result := [
+					            | size |
+					            size := random nextInteger: 5000.
+					            ByteArray streamContents: [ :bytes |
+							            bytes nextPut: 49.
+							            [ stream atEnd ] whileFalse: [ bytes nextPutAll: (stream next: size) ].
+							            stream checkNothingFollows ] ]
+					            on: BrotliError
+					            do: [ :error | (self does: stream signalAgain: error) ifTrue: [ #[  ] ] ].
 				  result = records second ]
 ]
 

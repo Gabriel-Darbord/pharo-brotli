@@ -24,6 +24,8 @@ Without a limit, memory grows with the bytes that are really there. Data that on
 
 The last two are subclasses of the first one, so one handler is enough. `position` is the byte where the reader was when it saw the mistake. The byte that was damaged can be an earlier one.
 
+A stream cannot go on after an error. Each later read signals the same error again, and gives no more bytes. An error of the other stream also stops the reader: each later read then signals a `BrotliError`.
+
 Brotli has no checksum. Changed data can be correct Brotli for other bytes, and then no reader can see it. If this matters, send a checksum beside the data.
 
 ## Streams

@@ -56,6 +56,7 @@ pharo "readInPieces: '$(path packed)' comparedTo: '$(path originals)'" 'read in 
 echo "== Damaged data"
 run reference.py damage "$(path packed)" $((count * 5 / 2)) 1 "$(path damaged)" "$(path verdicts)"
 pharo "judge: '$(path damaged)' comparedTo: '$(path verdicts)'" 'judge'
+pharo "judgeInPieces: '$(path damaged)' comparedTo: '$(path verdicts)'" 'judge in pieces, and read on'
 
 echo "== $count inputs that Pharo writes"
 for level in $levels; do

@@ -34,6 +34,7 @@ PYTHON=../python/bin/python checks/run.sh "$VM" "$IMAGE" ../reference 20000
 - each compressed file in the folder `tests/testdata` of the reference gives its original,
 - Pharo reads what the reference writes, with every quality and every window, at once and in pieces,
 - Pharo and the reference agree on damaged data: both refuse it, or both read the same bytes,
+- a stream that found an error signals it again at each later read,
 - the Python module and the command `brotli` read what Pharo writes at each level,
 - the same is true with dictionaries of the user and with large windows.
 

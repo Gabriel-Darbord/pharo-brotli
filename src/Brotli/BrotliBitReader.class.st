@@ -88,7 +88,7 @@ BrotliBitReader >> fillBuffer [
 				         with: buffer
 				         startingAt: limit - kept + 1.
 			         source readInto: buffer startingAt: kept + 1 count: buffer size - 8 ].
-	count = 0 ifTrue: [ BrotliTruncatedError signal: 'The data ends too early' atBit: self bitPosition ].
+	count = 0 ifTrue: [ self signal: BrotliTruncatedError with: 'The data ends too early' ].
 	base := base + limit - kept.
 	index := kept.
 	limit := kept + count
@@ -316,9 +316,16 @@ BrotliBitReader >> setStream: aBinaryStream pieceSize: anInteger [
 ]
 
 { #category : 'errors' }
+BrotliBitReader >> signal: anErrorClass with: aString [
+	"All my errors come through here."
+
+	^ anErrorClass signal: aString atBit: self bitPosition
+]
+
+{ #category : 'errors' }
 BrotliBitReader >> signalError: aString [
 
-	^ BrotliError signal: aString atBit: self bitPosition
+	^ self signal: BrotliError with: aString
 ]
 
 { #category : 'reading' }

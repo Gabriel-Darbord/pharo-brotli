@@ -7,6 +7,8 @@ The data is a header and then meta-blocks. A meta-block has its own prefix codes
 
 I work in steps. `step` is the name of my next one. A step stops when `output` is full, and goes on later from the same place. It also stops when there is something to deliver and the next command could need bytes that are not here yet. So a reader of a slow connection gets each byte as early as possible.
 
+A step that an error stopped in the middle cannot go on. Then `failure` is a block that signals the error, and my next step is always `signalFailure`. So each later read signals the error again. I do not give away the bytes of the step that failed.
+
 `output` has the last bytes that I wrote, up to `outputEnd`. The first `delivered` of them were given away. When it is full, I first make it larger, and then I drop the oldest bytes: `windowSize` bytes must stay, because a distance can go back so far. It grows only with the bytes that I really wrote. So data that lies about its size does not get memory. If `keepsAll` is true, I never drop anything.
 
 A step stops at `outputLimit`. After it there is room for one word of the dictionary.
@@ -58,7 +60,8 @@ Class {
 		'fourthDistance',
 		'copyLength',
 		'usesLastDistance',
-		'keepsAll'
+		'keepsAll',
+		'failure'
 	],
 	#pools : [
 		'BrotliConstants'
@@ -122,17 +125,18 @@ BrotliDecoder >> capacity [
 
 { #category : 'reading' }
 BrotliDecoder >> checkNothingFollows [
-	"Only at the end of the data."
+	"Only at the end of the data. The data itself is right, so this error does not stop me."
 
+	self decode.
 	(index < limit or: [ source isNotNil and: [ source atEnd not ] ]) ifTrue: [
-		self signalError: 'There are more bytes after the end of the data' ]
+		BrotliError signal: 'There are more bytes after the end of the data' atBit: self bitPosition ]
 ]
 
 { #category : 'steps' }
 BrotliDecoder >> checkSize [
 
 	(maximumSize isNotNil and: [ discarded + outputEnd + remaining > maximumSize ]) ifFalse: [ ^ self ].
-	BrotliLimitError signal: ('The original is larger than the {1} bytes allowed' format: { maximumSize }) atBit: self bitPosition
+	self signal: BrotliLimitError with: ('The original is larger than the {1} bytes allowed' format: { maximumSize })
 ]
 
 { #category : 'commands' }
@@ -185,9 +189,11 @@ BrotliDecoder >> copyStored [
 
 { #category : 'reading' }
 BrotliDecoder >> decode [
-	"Go on until there is something to deliver, or until the end."
+	"Go on until there is something to deliver, or until the end. A step cannot go on after an error, also not after one of the source."
 
-	[ outputEnd > delivered or: [ self isFinished ] ] whileFalse: [ self perform: step ]
+	(outputEnd > delivered or: [ self isFinished ]) ifTrue: [ ^ self ].
+	[ [ outputEnd > delivered or: [ self isFinished ] ] whileFalse: [ self perform: step ] ] ifCurtailed: [
+		step == #signalFailure ifFalse: [ self failWith: BrotliError saying: 'An earlier read was stopped in the middle of the data' ] ]
 ]
 
 { #category : 'reading' }
@@ -260,6 +266,17 @@ BrotliDecoder >> endMetaBlock [
 	isLast
 		ifTrue: [ self finish ]
 		ifFalse: [ step := #readMetaBlock ]
+]
+
+{ #category : 'errors' }
+BrotliDecoder >> failWith: anErrorClass saying: aString [
+	"From now on, each read signals this error."
+
+	| place |
+	place := self bitPosition.
+	failure := [ anErrorClass signal: aString atBit: place ].
+	step := #signalFailure.
+	outputEnd := delivered
 ]
 
 { #category : 'codes' }
@@ -736,6 +753,19 @@ BrotliDecoder >> repeat: count [
 				with: output
 				startingAt: start.
 			done := done + piece ]
+]
+
+{ #category : 'errors' }
+BrotliDecoder >> signal: anErrorClass with: aString [
+
+	self failWith: anErrorClass saying: aString.
+	^ self signalFailure
+]
+
+{ #category : 'errors' }
+BrotliDecoder >> signalFailure [
+
+	^ failure value
 ]
 
 { #category : 'steps' }

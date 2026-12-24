@@ -8,7 +8,7 @@ I am a stream of the original bytes, and I read Brotli data from another binary 
 
 I keep only what the format needs: the window that the writer chose, and some more. With normal data this is at most 20 MB. So a file can be much larger than the memory.
 
-For data from strangers, set a limit before the first read. More bytes than that signal a `BrotliLimitError`.
+For data from strangers, set a limit before the first read. More bytes than that signal a `BrotliLimitError`. After any error in the data or in the other stream, I cannot go on, and each later read signals an error too.
 
 	(BrotliReadStream on: (Brotli compress: #[ 1 2 3 ]) readStream)
 		maximumSize: 1000000;

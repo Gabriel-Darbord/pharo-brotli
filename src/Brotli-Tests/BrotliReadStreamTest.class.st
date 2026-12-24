@@ -7,6 +7,33 @@ Class {
 }
 
 { #category : 'private' }
+BrotliReadStreamTest >> assert: aStream signalsAgain: anErrorClass [
+	"Whoever reads on after an error gets the same error, and no more bytes."
+
+	| description position |
+	description := [
+		               [ aStream atEnd ] whileFalse: [ aStream next: 50 ].
+		               'There is no error in the data' ]
+		               on: anErrorClass
+		               do: [ :error | error description ].
+	position := aStream position.
+	{
+		[ aStream next ].
+		[ aStream peek ].
+		[ aStream atEnd ].
+		[ aStream next: 50 ].
+		[ aStream readSomeInto: (ByteArray new: 50) startingAt: 1 count: 50 ].
+		[ aStream upToEnd ].
+		[ aStream checkNothingFollows ] } do: [ :block |
+			self
+				should: block
+				raise: anErrorClass
+				whoseDescriptionIncludes: description
+				description: 'the same error again' ].
+	self assert: aStream position equals: position
+]
+
+{ #category : 'private' }
 BrotliReadStreamTest >> foxStream [
 
 	^ BrotliReadStream onBytes: 'CxWAVGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZwM=' base64Decoded
@@ -83,6 +110,51 @@ BrotliReadStreamTest >> testClose [
 ]
 
 { #category : 'tests' }
+BrotliReadStreamTest >> testErrorOfDamagedDataStays [
+	"Each bit of the data changes once."
+
+	| bytes |
+	bytes := Brotli compress:
+		         'The quick brown fox jumps over the lazy dog, and the lazy dog jumps over the quick brown fox' asByteArray.
+	0 to: bytes size * 8 - 1 do: [ :bit |
+			| damaged isWrong |
+			damaged := bytes copy.
+			damaged at: bit // 8 + 1 put: ((damaged at: bit // 8 + 1) bitXor: (1 bitShift: bit \\ 8)).
+			isWrong := [
+				           (BrotliReadStream onBytes: damaged) upToEnd.
+				           false ]
+				           on: BrotliError
+				           do: [ true ].
+			isWrong ifTrue: [ self assert: (BrotliReadStream onBytes: damaged) signalsAgain: BrotliError ] ]
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testErrorOfTheSourceStays [
+	"The source stops in the middle of a number. The part that was read is lost, so more bytes do not help."
+
+	| connection stream |
+	connection := BrotliTestConnection new.
+	connection nextPutAll: #[ 16r0B 16r02 ].
+	stream := BrotliReadStream on: connection pieceSize: 1.
+	self
+		should: [ stream next ]
+		raise: Error
+		whoseDescriptionIncludes: 'wait for the other side'
+		description: 'the error of the source comes first'.
+	connection nextPutAll: #[ 16r80 16r58 16r79 16r7A 16r7A 16r79 3 ].
+	self assert: stream signalsAgain: BrotliError
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testErrorStays [
+	"The first data once made the second read endless. The second one once gave four more bytes and a normal end."
+
+	#( 'Qh0AAOjJUhWjUBmbYuz2ApJ2wL79B5YF1iVQSNnmKC0U53NeEpHBELivfDps48V17EFDS+JeDKMtoWuKHw4qU96MbP1SUWOFo2WYE4wrDAtpYNNnkI8PICZjfiFtxSCrlAJOALDczQQ='
+	   'Qh0AAOjJUhWjUBmbYuz2ApJ2wL79B5YF1iVQitnmKC0U53NeEpHBELivfDps48V17EFDS+JeDKMtoWuKHw4qU96MbP1SUWOFo2WYE4wrDAtpYNNnkI8PICZjfiFtxUGrlAJOALDczQQ=' )
+		do: [ :data | self assert: (BrotliReadStream onBytes: data base64Decoded) signalsAgain: BrotliError ]
+]
+
+{ #category : 'tests' }
 BrotliReadStreamTest >> testFile [
 
 	| file |
@@ -97,7 +169,7 @@ BrotliReadStreamTest >> testMaximumSize [
 	| stream |
 	stream := self foxStream.
 	stream maximumSize: 42.
-	self should: [ stream upToEnd ] raise: BrotliLimitError
+	self assert: stream signalsAgain: BrotliLimitError
 ]
 
 { #category : 'tests' }
@@ -160,7 +232,7 @@ BrotliReadStreamTest >> testTruncated [
 	| stream |
 	stream := BrotliReadStream onBytes:
 		          ('CxWAVGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZwM=' base64Decoded allButLast: 5).
-	self should: [ stream upToEnd ] raise: BrotliTruncatedError
+	self assert: stream signalsAgain: BrotliTruncatedError
 ]
 
 { #category : 'tests' }
@@ -180,11 +252,6 @@ BrotliReadStreamTest >> testWaitsOnlyForWhatItNeeds [
 	stream := BrotliReadStream on: connection pieceSize: 1.
 	self assert: (stream next: 3) equals: #[ 7 8 9 ].
 	self assertEmpty: connection.
-	self
-		should: [ stream next ]
-		raise: Error
-		whoseDescriptionIncludes: 'wait for the other side'
-		description: 'it has to wait now'.
 	connection nextPutAll: #[ 3 ].
 	self assert: stream atEnd
 ]
