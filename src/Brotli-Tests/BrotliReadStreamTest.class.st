@@ -1,0 +1,169 @@
+Class {
+	#name : 'BrotliReadStreamTest',
+	#superclass : 'TestCase',
+	#category : 'Brotli-Tests-Reading',
+	#package : 'Brotli-Tests',
+	#tag : 'Reading'
+}
+
+{ #category : 'private' }
+BrotliReadStreamTest >> foxStream [
+
+	^ BrotliReadStream onBytes: 'CxWAVGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZwM=' base64Decoded
+]
+
+{ #category : 'private' }
+BrotliReadStreamTest >> packedZeros [
+	"One command: a zero, and then a copy of all the others from the distance 1. The window has 2^10 bytes."
+
+	| size |
+	size := 1 << 24.
+	^ BrotliBitWriter new
+		  write: 2r0100001 width: 7;
+		  write: 2r01 width: 2;
+		  "the last block, not empty"write: 2 width: 2;
+		  "six digits for the size"write: size - 1 width: 24;
+		  write: 0 width: 3;
+		  "one block type of each kind"write: 0 width: 2;
+		  "no postfix"write: 1 width: 4;
+		  "one direct distance"write: 0 width: 2;
+		  "the context mode"write: 0 width: 2;
+		  "one tree for literals and one for distances"write: 1 width: 4;
+		  write: 0 width: 8;
+		  "a code with one literal"write: 1 width: 4;
+		  write: 384 + 8 + 7 width: 10;
+		  "a code with one command"write: 1 width: 4;
+		  write: 16 width: 7;
+		  "a code with one distance"write: size - 1 - 2118 width: 24;
+		  contents
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testByteByByte [
+
+	| stream |
+	stream := self foxStream.
+	self assert: stream isBinary.
+	self assert: stream peek equals: $T asciiValue.
+	'The quick brown fox jumps over the lazy dog' asByteArray do: [ :byte |
+			self deny: stream atEnd.
+			self assert: stream peek equals: byte.
+			self assert: stream next equals: byte ].
+	self assert: stream atEnd.
+	self assert: stream position equals: 43.
+	self assert: stream peek equals: nil.
+	self assert: stream next equals: nil
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testClose [
+
+	| connection stream |
+	connection := BrotliTestConnection new.
+	stream := BrotliReadStream on: connection.
+	self assert: stream wrappedStream identicalTo: connection.
+	self deny: stream closed.
+	stream close.
+	self assert: stream closed
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testFile [
+
+	| file |
+	file := FileSystem memory root / 'log.br'.
+	file binaryWriteStreamDo: [ :target | target nextPutAll: 'CwKAWHl6enkD' base64Decoded ].
+	file binaryReadStreamDo: [ :source | self assert: (BrotliReadStream on: source) upToEnd equals: 'Xyzzy' asByteArray ]
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testMaximumSize [
+
+	| stream |
+	stream := self foxStream.
+	stream maximumSize: 42.
+	self should: [ stream upToEnd ] raise: BrotliLimitError
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testMemoryStaysSmall [
+	"The window has 2^10 bytes, and the data has zeros for 2^24 bytes. The stream keeps much less."
+
+	| stream buffer |
+	stream := BrotliReadStream onBytes: self packedZeros.
+	buffer := ByteArray new: 1000000.
+	[ stream atEnd ] whileFalse: [
+			stream readInto: buffer startingAt: 1 count: buffer size.
+			self assert: (stream instVarNamed: #decoder) capacity < 100000 ].
+	self assert: stream position equals: 1 << 24
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testNextCount [
+
+	| stream |
+	stream := self foxStream.
+	self assert: (stream next: 3) equals: 'The' asByteArray.
+	stream skip: 1.
+	self assert: (stream next: 5) equals: 'quick' asByteArray.
+	self assert: (stream next: 100) equals: ' brown fox jumps over the lazy dog' asByteArray.
+	self assert: (stream next: 100) equals: #[  ]
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testPiecesOfAnySize [
+
+	BrotliReferenceFiles do: [ :packed :original |
+		#( 1 2 3 10 100 ) do: [ :size | self assert: (BrotliReadStream on: packed readStream pieceSize: size) upToEnd equals: original ] ]
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testReadInto [
+
+	| stream buffer |
+	stream := self foxStream.
+	buffer := ByteArray new: 50.
+	self assert: (stream readInto: buffer startingAt: 11 count: 3) equals: 3.
+	self assert: (buffer copyFrom: 10 to: 14) equals: #[ 0 84 104 101 0 ].
+	self assert: (stream readInto: buffer startingAt: 1 count: 50) equals: 40
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testStopsAfterTheData [
+	"With a piece size of 1, what comes after the data stays in the other stream."
+
+	BrotliReferenceFiles do: [ :packed :original |
+			| source |
+			source := (packed , #[ 1 2 3 ]) readStream.
+			self assert: (BrotliReadStream on: source pieceSize: 1) upToEnd equals: original.
+			self assert: source upToEnd equals: #[ 1 2 3 ] ]
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testTruncated [
+
+	| stream |
+	stream := BrotliReadStream onBytes:
+		          ('CxWAVGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZwM=' base64Decoded allButLast: 5).
+	self should: [ stream upToEnd ] raise: BrotliTruncatedError
+]
+
+{ #category : 'tests' }
+BrotliReadStreamTest >> testWaitsOnlyForWhatItNeeds [
+	"A stored block with three bytes gives them before the next block is there."
+
+	| connection stream |
+	connection := BrotliTestConnection new.
+	connection nextPutAll: (BrotliBitWriter new
+			 write: 0 width: 1;
+			 write: 0 width: 3;
+			 write: 2 width: 16;
+			 write: 1 width: 1;
+			 contents) , #[ 7 8 9 ].
+	stream := BrotliReadStream on: connection pieceSize: 1.
+	self assert: (stream next: 3) equals: #[ 7 8 9 ].
+	self assert: connection isEmpty.
+	self should: [ stream next ] raise: Error.
+	connection nextPutAll: #[ 3 ].
+	self assert: stream atEnd
+]
