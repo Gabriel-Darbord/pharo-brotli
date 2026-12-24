@@ -26,7 +26,7 @@ BrotliEncoderTest >> assertComesBack: bytes [
 	1 to: 4 do: [ :level | self assert: (Brotli decompress: (Brotli compress: bytes level: level)) equals: bytes ]
 ]
 
-{ #category : 'private' }
+{ #category : 'accessing' }
 BrotliEncoderTest >> defaultTimeLimit [
 
 	^ 2 minutes
@@ -157,6 +157,28 @@ BrotliEncoderTest >> testLongLengths [
 			bytes := (self randomBytes: size) collect: [ :each | each bitAnd: 15 ].
 			self assertComesBack: bytes , bytes ].
 	#( 9 10 133 134 2117 2118 70000 ) do: [ :size | self assertComesBack: (ByteArray new: size + 1 withAll: 7) , #[ 1 2 3 ] ]
+]
+
+{ #category : 'tests' }
+BrotliEncoderTest >> testNothingAfterFinish [
+
+	| encoder packed |
+	encoder := BrotliEncoder new.
+	encoder writeAll: #[ 1 2 3 ].
+	packed := encoder contents.
+	{
+		[ encoder nextPut: 4 ].
+		[ encoder nextPutAll: #[ 4 ] ].
+		[ encoder writeAll: #[ 4 ] ] } do: [ :block |
+			self
+				should: block
+				raise: Error
+				whoseDescriptionIncludes: 'after the end'
+				description: 'the byte would be lost' ].
+	encoder
+		flush;
+		finish.
+	self assert: encoder contents equals: packed
 ]
 
 { #category : 'tests' }

@@ -9,15 +9,14 @@ I am a stream that writes Brotli to another binary stream.
 
 `on:level:` chooses another level, see `BrotliEncoder`.
 
-The bytes reach the other stream when there are enough of them for a meta-block. `flush` sends all of them at once, so that a reader can give them already. `finish` writes the end, which must be there. `close` also closes the other stream.
+The bytes reach the other stream when there are enough of them for a meta-block. `flush` sends all of them at once, so that a reader can give them already. `finish` writes the end, which must be there, and nothing can be written after it. `close` also closes the other stream.
 "
 Class {
 	#name : 'BrotliWriteStream',
 	#superclass : 'Object',
 	#instVars : [
 		'stream',
-		'encoder',
-		'isFinished'
+		'encoder'
 	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
@@ -59,10 +58,8 @@ BrotliWriteStream >> close [
 
 { #category : 'open/close' }
 BrotliWriteStream >> finish [
-	"Write the end, but keep the other stream open."
+	"Write the end, but keep the other stream open. More bytes signal an error after this."
 
-	isFinished ifTrue: [ ^ self ].
-	isFinished := true.
 	encoder finish.
 	self writeOutput
 ]
@@ -74,13 +71,6 @@ BrotliWriteStream >> flush [
 	encoder flush.
 	self writeOutput.
 	stream flush
-]
-
-{ #category : 'initialization' }
-BrotliWriteStream >> initialize [
-
-	super initialize.
-	isFinished := false
 ]
 
 { #category : 'testing' }

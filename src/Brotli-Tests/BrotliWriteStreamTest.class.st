@@ -53,6 +53,32 @@ BrotliWriteStreamTest >> testManyBytes [
 ]
 
 { #category : 'tests' }
+BrotliWriteStreamTest >> testNothingAfterFinish [
+	"Bytes after the end are an error. The data that is there stays right."
+
+	| packed |
+	packed := ByteArray streamContents: [ :bytes |
+			          | stream |
+			          stream := BrotliWriteStream on: bytes.
+			          stream
+				          nextPutAll: #[ 1 2 3 ];
+				          finish.
+			          {
+				          [ stream nextPut: 4 ].
+				          [ stream nextPutAll: #[ 4 5 6 ] ].
+				          [ stream next: 1 putAll: #[ 4 5 6 ] startingAt: 2 ] } do: [ :block |
+					          self
+						          should: block
+						          raise: Error
+						          whoseDescriptionIncludes: 'after the end'
+						          description: 'the bytes would be lost' ].
+			          stream
+				          flush;
+				          finish ].
+	self assert: (Brotli decompress: packed) equals: #[ 1 2 3 ]
+]
+
+{ #category : 'tests' }
 BrotliWriteStreamTest >> testPieces [
 
 	| packed |

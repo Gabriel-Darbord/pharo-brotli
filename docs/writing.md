@@ -23,7 +23,7 @@ Data that does not get smaller, such as a picture, is stored as it is, with a fe
 	stream finish ].
 ```
 
-`finish` writes the end of the data. Without it, a reader says that the data ends too early. `close` does the same, and closes the other stream too.
+`finish` writes the end of the data. Without it, a reader says that the data ends too early. `close` does the same, and closes the other stream too. Nothing can be written after the end: more bytes signal an error.
 
 `flush` sends everything that was written so far, and the reader can give it at once. Use it when somebody waits. Each `flush` costs a few bytes, and the data is packed less well.
 

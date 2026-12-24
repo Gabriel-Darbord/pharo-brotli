@@ -36,7 +36,8 @@ Class {
 		'isStarted',
 		'level',
 		'dictionary',
-		'allowsLargeWindow'
+		'allowsLargeWindow',
+		'isFinished'
 	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
@@ -69,6 +70,12 @@ BrotliEncoder >> blockSize: anInteger [
 	blockSize := anInteger
 ]
 
+{ #category : 'private' }
+BrotliEncoder >> checkNotFinished [
+
+	isFinished ifTrue: [ self error: 'Nothing can be written after the end of the data' ]
+]
+
 { #category : 'accessing' }
 BrotliEncoder >> contents [
 	"What I wrote. It is complete after `finish`."
@@ -88,8 +95,10 @@ BrotliEncoder >> dictionary: aBrotliDictionary [
 
 { #category : 'writing' }
 BrotliEncoder >> finish [
-	"Write the end. Nothing can come after it."
+	"Write the end, once. Nothing can come after it."
 
+	isFinished ifTrue: [ ^ self ].
+	isFinished := true.
 	end > first
 		ifTrue: [ self writeMetaBlock: true ]
 		ifFalse: [
@@ -100,8 +109,9 @@ BrotliEncoder >> finish [
 
 { #category : 'writing' }
 BrotliEncoder >> flush [
-	"Write all bytes that I have, so that a reader can give them already. This costs a few bytes each time."
+	"Write all bytes that I have, so that a reader can give them already. This costs a few bytes each time. After the end, there is nothing to write."
 
+	isFinished ifTrue: [ ^ self ].
 	end > first ifTrue: [ self writeMetaBlock: false ].
 	self writeWindow.
 	"An empty meta-block with metadata ends at a whole byte."
@@ -119,7 +129,7 @@ BrotliEncoder >> initialize [
 	metaBlockWriter := BrotliMetaBlockWriter on: output.
 	buffer := ByteArray new: 4096.
 	first := end := 0.
-	isStarted := allowsLargeWindow := false.
+	isStarted := isFinished := allowsLargeWindow := false.
 	self
 		level: self class defaultLevel;
 		windowWidth: 22
@@ -188,6 +198,7 @@ BrotliEncoder >> metaBlockWriter [
 BrotliEncoder >> next: count putAll: aByteArray startingAt: index [
 
 	| next left |
+	self checkNotFinished.
 	next := index.
 	left := count.
 	[ left > 0 ] whileTrue: [
@@ -208,6 +219,7 @@ BrotliEncoder >> next: count putAll: aByteArray startingAt: index [
 { #category : 'writing' }
 BrotliEncoder >> nextPut: aByte [
 
+	self checkNotFinished.
 	end = buffer size ifTrue: [ self makeRoomFor: 1 ].
 	end := end + 1.
 	buffer at: end put: aByte.
@@ -244,6 +256,7 @@ BrotliEncoder >> windowWidth: anInteger [
 BrotliEncoder >> writeAll: aByteArray [
 	"All the data at once, with the smallest window for it. The bytes are not copied, except if there is a dictionary. A window smaller than 2^16 bytes would make the header longer."
 
+	self checkNotFinished.
 	self windowWidth: (((aByteArray size + 15) highBit max: 16) min: windowWidth).
 	end > 0 ifTrue: [
 			self nextPutAll: aByteArray.
