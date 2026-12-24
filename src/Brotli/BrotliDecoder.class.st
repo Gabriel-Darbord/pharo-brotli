@@ -7,9 +7,9 @@ The data is a header and then meta-blocks. A meta-block has its own prefix codes
 
 I work in steps. `step` is the name of my next one. A step stops when `output` is full, and goes on later from the same place. It also stops when there is something to deliver and the next command could need bytes that are not here yet. So a reader of a slow connection gets each byte as early as possible.
 
-A step that an error stopped in the middle cannot go on. Then `failure` is a block that signals the error, and my next step is always `signalFailure`. So each later read signals the error again. I do not give away the bytes of the step that failed.
+A step that was stopped in the middle cannot go on. So `failure` is a block that signals an error, and it is there before the first step begins. Only when the steps have come to their end, I forget it. As long as it is there, each read signals the error, also a read in the handler of an error of the source.
 
-`output` has the last bytes that I wrote, up to `outputEnd`. The first `delivered` of them were given away. When it is full, I first make it larger, and then I drop the oldest bytes: `windowSize` bytes must stay, because a distance can go back so far. It grows only with the bytes that I really wrote. So data that lies about its size does not get memory. If `keepsAll` is true, I never drop anything.
+`output` has the last bytes that I wrote, up to `outputEnd`. The first `delivered` of them were given away, and the ones up to `readable` can be. The bytes after `readable` are of steps that are not at their end. When it is full, I first make it larger, and then I drop the oldest bytes: `windowSize` bytes must stay, because a distance can go back so far. It grows only with the bytes that I really wrote. So data that lies about its size does not get memory. If `keepsAll` is true, I never drop anything.
 
 A step stops at `outputLimit`. After it there is room for one word of the dictionary.
 
@@ -61,7 +61,8 @@ Class {
 		'copyLength',
 		'usesLastDistance',
 		'keepsAll',
-		'failure'
+		'failure',
+		'readable'
 	],
 	#pools : [
 		'BrotliConstants'
@@ -83,7 +84,7 @@ BrotliDecoder >> atEnd [
 	"Tell if there is nothing more to give away. This can need another step."
 
 	self decode.
-	^ outputEnd = delivered
+	^ readable = delivered
 ]
 
 { #category : 'commands' }
@@ -189,11 +190,10 @@ BrotliDecoder >> copyStored [
 
 { #category : 'reading' }
 BrotliDecoder >> decode [
-	"Go on until there is something to deliver, or until the end. A step cannot go on after an error, also not after one of the source."
+	"Go on until there is something to deliver, or until the end."
 
-	(outputEnd > delivered or: [ self isFinished ]) ifTrue: [ ^ self ].
-	[ [ outputEnd > delivered or: [ self isFinished ] ] whileFalse: [ self perform: step ] ] ifCurtailed: [
-		step == #signalFailure ifFalse: [ self failWith: BrotliError saying: 'An earlier read was stopped in the middle of the data' ] ]
+	delivered < readable ifTrue: [ ^ self ].
+	self runSteps: [ [ outputEnd > delivered or: [ self isFinished ] ] whileFalse: [ self perform: step ] ]
 ]
 
 { #category : 'reading' }
@@ -201,7 +201,7 @@ BrotliDecoder >> decompress [
 	"Answer all the bytes at once, and accept nothing after the end of the data."
 
 	keepsAll := true.
-	[ self isFinished ] whileFalse: [ self perform: step ].
+	self runSteps: [ [ self isFinished ] whileFalse: [ self perform: step ] ].
 	self checkNothingFollows.
 	^ outputEnd = output size
 		  ifTrue: [ output ]
@@ -256,7 +256,7 @@ BrotliDecoder >> dropOldest [
 		with: output
 		startingAt: dropped + 1.
 	outputEnd := windowSize.
-	delivered := delivered - dropped.
+	readable := delivered := delivered - dropped.
 	discarded := discarded + dropped
 ]
 
@@ -266,17 +266,6 @@ BrotliDecoder >> endMetaBlock [
 	isLast
 		ifTrue: [ self finish ]
 		ifFalse: [ step := #readMetaBlock ]
-]
-
-{ #category : 'errors' }
-BrotliDecoder >> failWith: anErrorClass saying: aString [
-	"From now on, each read signals this error."
-
-	| place |
-	place := self bitPosition.
-	failure := [ anErrorClass signal: aString atBit: place ].
-	step := #signalFailure.
-	outputEnd := delivered
 ]
 
 { #category : 'codes' }
@@ -326,10 +315,8 @@ BrotliDecoder >> initialize [
 	super initialize.
 	step := #readHeader.
 	output := #[  ].
-	outputEnd := 0.
-	outputLimit := 0.
-	delivered := 0.
-	discarded := 0.
+	outputEnd := outputLimit := 0.
+	delivered := readable := discarded := 0.
 	keepsAll := false.
 	prefix := #[  ].
 	allowsLargeWindow := false.
@@ -381,7 +368,7 @@ BrotliDecoder >> mustDeliver [
 { #category : 'reading' }
 BrotliDecoder >> next [
 
-	delivered < outputEnd ifFalse: [ self atEnd ifTrue: [ ^ nil ] ].
+	delivered < readable ifFalse: [ self atEnd ifTrue: [ ^ nil ] ].
 	delivered := delivered + 1.
 	^ output at: delivered
 ]
@@ -708,7 +695,7 @@ BrotliDecoder >> readSomeInto: aCollection startingAt: start count: count [
 
 	| size |
 	self decode.
-	size := outputEnd - delivered min: count.
+	size := readable - delivered min: count.
 	aCollection
 		replaceFrom: start
 		to: start + size - 1
@@ -755,16 +742,24 @@ BrotliDecoder >> repeat: count [
 			done := done + piece ]
 ]
 
-{ #category : 'errors' }
-BrotliDecoder >> signal: anErrorClass with: aString [
+{ #category : 'steps' }
+BrotliDecoder >> runSteps: aBlock [
+	"`failure` is there while the steps run, and stays if they do not come to their end. So nobody can go on from the middle of a step: not after an error, not in its handler, and not from another process."
 
-	self failWith: anErrorClass saying: aString.
-	^ self signalFailure
+	failure ifNotNil: [ ^ failure value ].
+	failure := [ BrotliError signal: 'An earlier read was stopped in the middle of the data' atBit: self bitPosition ].
+	aBlock value.
+	failure := nil.
+	readable := outputEnd
 ]
 
 { #category : 'errors' }
-BrotliDecoder >> signalFailure [
+BrotliDecoder >> signal: anErrorClass with: aString [
+	"From now on, each read signals this error."
 
+	| place |
+	place := self bitPosition.
+	failure := [ anErrorClass signal: aString atBit: place ].
 	^ failure value
 ]
 
@@ -841,8 +836,8 @@ BrotliDecoder >> upToEnd [
 
 	^ ByteArray streamContents: [ :stream |
 			  [ self atEnd ] whileFalse: [
-					  stream next: outputEnd - delivered putAll: output startingAt: delivered + 1.
-					  delivered := outputEnd ] ]
+					  stream next: readable - delivered putAll: output startingAt: delivered + 1.
+					  delivered := readable ] ]
 ]
 
 { #category : 'blocks' }

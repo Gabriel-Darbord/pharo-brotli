@@ -146,6 +146,31 @@ BrotliReadStreamTest >> testErrorOfTheSourceStays [
 ]
 
 { #category : 'tests' }
+BrotliReadStreamTest >> testErrorOfTheSourceStaysInItsHandler [
+	"The source stops after each number of bytes, and has the rest as soon as the handler begins. The reader is still in the middle of a step then."
+
+	| original packed |
+	original := 'The quick brown fox jumps over the lazy dog, and the lazy dog jumps over the quick brown fox' asByteArray.
+	packed := Brotli compress: original.
+	0 to: packed size - 1 do: [ :size |
+			| connection stream bytes wasStopped |
+			connection := BrotliTestConnection new.
+			connection nextPutAll: (packed first: size).
+			stream := BrotliReadStream on: connection pieceSize: 1.
+			bytes := OrderedCollection new.
+			wasStopped := [
+				              [ stream atEnd ] whileFalse: [ bytes add: stream next ].
+				              false ]
+				              on: Error
+				              do: [
+						              connection nextPutAll: (packed allButFirst: size).
+						              self assert: stream signalsAgain: BrotliError.
+						              true ].
+			self assert: wasStopped.
+			self assert: bytes asByteArray equals: (original first: bytes size) ]
+]
+
+{ #category : 'tests' }
 BrotliReadStreamTest >> testErrorStays [
 	"The first data once made the second read endless. The second one once gave four more bytes and a normal end."
 

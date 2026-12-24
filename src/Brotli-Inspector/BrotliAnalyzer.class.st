@@ -16,9 +16,10 @@ Class {
 BrotliAnalyzer >> analyze [
 	"Read everything. The bytes are given to nobody."
 
-	[ self isFinished ] whileFalse: [
-			self perform: step.
-			delivered := outputEnd ]
+	self runSteps: [
+			[ self isFinished ] whileFalse: [
+					self perform: step.
+					delivered := outputEnd ] ]
 ]
 
 { #category : 'commands' }
