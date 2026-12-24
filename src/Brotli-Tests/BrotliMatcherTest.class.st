@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMatcherTest >> commandsOf: bytes level: level [
 
 	^ (BrotliMatcher ofLevel: level)
@@ -16,7 +16,7 @@ BrotliMatcherTest >> commandsOf: bytes level: level [
 		  commands
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMatcherTest >> copiesOf: commands [
 	"The number of literals, and the length and the code of the copies."
 
@@ -27,7 +27,7 @@ BrotliMatcherTest >> copiesOf: commands [
 				  (commands distanceCodes at: index) } ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMatcherTest >> matchersDo: aBlock [
 
 	1 to: 4 do: [ :level | aBlock value: ((BrotliMatcher ofLevel: level) window: 65520) ]
@@ -97,7 +97,7 @@ BrotliMatcherTest >> testWords [
 	#( 3 4 ) do: [ :level | self assert: (self copiesOf: (self commandsOf: bytes level: level)) first second equals: 13 ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMatcherTest >> twoHundredBytes [
 	"Nothing repeats in them, and there is no word of the dictionary."
 

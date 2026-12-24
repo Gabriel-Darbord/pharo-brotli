@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliSplitterTest >> symbols [
 	"5000 small numbers, 3000 large ones, and 4000 small ones."
 

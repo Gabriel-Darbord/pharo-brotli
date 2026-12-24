@@ -9,7 +9,7 @@ Class {
 	#tag : 'Dictionary'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliDictionaryReaderTest >> assertError: aString in: aByteArray [
 
 	self
@@ -19,7 +19,7 @@ BrotliDictionaryReaderTest >> assertError: aString in: aByteArray [
 		description: aString
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliDictionaryReaderTest >> start: aString [
 	"The two bytes that never change, and the bytes before the data."
 
@@ -108,14 +108,14 @@ BrotliDictionaryReaderTest >> testWrongData [
 	self assertError: 'context map' in: start , self twoWords , #[ 0 1 0 0 1 ] , (ByteArray new: 64 withAll: 1)
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliDictionaryReaderTest >> transforms [
 	"A list with two transformations: nothing, and a capital at the beginning with '! ' at the end. The first two bytes are the size of the list of prefixes and suffixes."
 
 	^ #[ 1 4 0 2 33 32 0 2 1 0 1 1 10 0 ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliDictionaryReaderTest >> twoWords [
 	"A list with two words of four bytes."
 

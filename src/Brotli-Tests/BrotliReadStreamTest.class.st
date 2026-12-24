@@ -56,6 +56,21 @@ BrotliReadStreamTest >> testByteByByte [
 ]
 
 { #category : 'tests' }
+BrotliReadStreamTest >> testCheckNothingFollows [
+
+	| bytes |
+	bytes := Brotli compress: 'abc' asByteArray.
+	#( 1 100 ) do: [ :pieceSize |
+			| stream |
+			stream := BrotliReadStream on: bytes readStream pieceSize: pieceSize.
+			self assert: stream upToEnd equals: 'abc' asByteArray.
+			stream checkNothingFollows.
+			stream := BrotliReadStream on: (bytes , #[ 0 ]) readStream pieceSize: pieceSize.
+			self assert: stream upToEnd equals: 'abc' asByteArray.
+			self should: [ stream checkNothingFollows ] raise: BrotliError ]
+]
+
+{ #category : 'tests' }
 BrotliReadStreamTest >> testClose [
 
 	| connection stream |

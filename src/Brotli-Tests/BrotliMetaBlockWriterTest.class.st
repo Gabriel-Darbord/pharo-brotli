@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMetaBlockWriterTest >> bytes [
 	"Numbers as text, and then small numbers as bytes, so that one code would be bad for both."
 
@@ -18,7 +18,7 @@ BrotliMetaBlockWriterTest >> bytes [
 					  20000 timesRepeat: [ stream nextPut: (random nextInteger: 9) ] ] ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliMetaBlockWriterTest >> pack: bytes simple: isSimple thorough: isThorough [
 
 	| output matcher |

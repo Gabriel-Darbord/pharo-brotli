@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliClusteringTest >> histogramFrom: first to: last [
 	"A thousand symbols, as often as each other."
 

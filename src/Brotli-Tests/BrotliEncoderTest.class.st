@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliEncoderTest >> assert: bytes comesBackFrom: windowWidth level: level [
 
 	| encoder |
@@ -20,13 +20,13 @@ BrotliEncoderTest >> assert: bytes comesBackFrom: windowWidth level: level [
 	self assert: (Brotli decompress: encoder contents) = bytes
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliEncoderTest >> assertComesBack: bytes [
 
 	1 to: 4 do: [ :level | self assert: (Brotli decompress: (Brotli compress: bytes level: level)) equals: bytes ]
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliEncoderTest >> defaultTimeLimit [
 
 	^ 2 minutes
@@ -252,7 +252,7 @@ BrotliEncoderTest >> text [
 	^ (String streamContents: [ :stream | classes do: [ :each | stream nextPutAll: each comment ] ]) asByteArray
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliEncoderTest >> windowWidthOf: packed [
 
 	| decoder |

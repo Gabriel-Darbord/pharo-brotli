@@ -6,7 +6,7 @@ Class {
 	#tag : 'Dictionary'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliWordFinderTest >> assertWordAt: position of: bytes length: length wordLength: wordLength distance: distance [
 	"What the reader makes from the distance is what is in the data."
 
@@ -23,7 +23,7 @@ BrotliWordFinderTest >> assertWordAt: position of: bytes length: length wordLeng
 	self assert: (output first: length) equals: (bytes copyFrom: position + 1 to: position + length)
 ]
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliWordFinderTest >> bytes [
 
 	^ ByteArray streamContents: [ :stream |

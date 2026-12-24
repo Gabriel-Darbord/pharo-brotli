@@ -6,7 +6,7 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'tests' }
+{ #category : 'private' }
 BrotliHistogramTest >> histogramOf: aString [
 
 	^ (BrotliHistogram ofSize: 256)

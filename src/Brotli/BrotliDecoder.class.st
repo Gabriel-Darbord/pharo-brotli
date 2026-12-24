@@ -120,6 +120,14 @@ BrotliDecoder >> capacity [
 	^ output size
 ]
 
+{ #category : 'reading' }
+BrotliDecoder >> checkNothingFollows [
+	"Only at the end of the data."
+
+	(index < limit or: [ source isNotNil and: [ source atEnd not ] ]) ifTrue: [
+		self signalError: 'There are more bytes after the end of the data' ]
+]
+
 { #category : 'steps' }
 BrotliDecoder >> checkSize [
 
@@ -188,7 +196,7 @@ BrotliDecoder >> decompress [
 
 	keepsAll := true.
 	[ self isFinished ] whileFalse: [ self perform: step ].
-	index < limit ifTrue: [ self signalError: 'There are more bytes after the end of the data' ].
+	self checkNothingFollows.
 	^ outputEnd = output size
 		  ifTrue: [ output ]
 		  ifFalse: [ output copyFrom: 1 to: outputEnd ]

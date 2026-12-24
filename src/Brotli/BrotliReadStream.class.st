@@ -59,6 +59,13 @@ BrotliReadStream >> atEnd [
 	^ decoder atEnd
 ]
 
+{ #category : 'testing' }
+BrotliReadStream >> checkNothingFollows [
+	"Read all bytes first. Then signal a BrotliError if the other stream has more bytes after the Brotli data."
+
+	decoder checkNothingFollows
+]
+
 { #category : 'open/close' }
 BrotliReadStream >> close [
 

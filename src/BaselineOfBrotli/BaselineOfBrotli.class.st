@@ -17,15 +17,19 @@ Class {
 
 { #category : 'baselines' }
 BaselineOfBrotli >> baseline: spec [
+	"`core` needs only the kernel of Pharo. The other packages use Zinc and the inspector, which each Pharo image has."
 
 	<baseline>
 	spec for: #common do: [
 			spec
 				package: 'Brotli';
+				package: 'Brotli-Zinc' with: [ spec requires: #( 'Brotli' ) ];
 				package: 'Brotli-Tests' with: [ spec requires: #( 'Brotli' ) ];
-				package: 'Brotli-Checks' with: [ spec requires: #( 'Brotli' ) ].
+				package: 'Brotli-Zinc-Tests' with: [ spec requires: #( 'Brotli-Zinc' ) ];
+				package: 'Brotli-Checks' with: [ spec requires: #( 'Brotli-Zinc' ) ].
 			spec
-				group: 'default' with: #( 'Brotli' );
-				group: 'tests' with: #( 'Brotli-Tests' );
+				group: 'core' with: #( 'Brotli' );
+				group: 'default' with: #( 'core' 'Brotli-Zinc' );
+				group: 'tests' with: #( 'Brotli-Tests' 'Brotli-Zinc-Tests' );
 				group: 'all' with: #( 'default' 'tests' 'Brotli-Checks' ) ]
 ]
