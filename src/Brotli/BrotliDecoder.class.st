@@ -542,7 +542,7 @@ BrotliDecoder >> readLiterals [
 	| count |
 	[ literalsLeft > 0 ] whileTrue: [
 			count := outputLimit - outputEnd min: literalsLeft.
-			self mustDeliver ifTrue: [ count := count min: limit - index * 8 // 15 ].
+			self mustDeliver ifTrue: [ count := count min: (limit - index) * 8 // 15 ].
 			count > 0 ifFalse: [ ^ self ].
 			literalsInBlock = 0 ifTrue: [ self switchLiteralBlock ].
 			count := count min: literalsInBlock.

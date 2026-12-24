@@ -63,7 +63,7 @@ BrotliBitReader class >> onBytes: aByteArray [
 BrotliBitReader >> bitPosition [
 	"The number of bits read so far."
 
-	^ base + index * 8 - bitCount
+	^ (base + index) * 8 - bitCount
 ]
 
 { #category : 'private' }

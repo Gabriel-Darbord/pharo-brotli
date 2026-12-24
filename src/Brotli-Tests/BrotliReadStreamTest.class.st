@@ -154,16 +154,22 @@ BrotliReadStreamTest >> testWaitsOnlyForWhatItNeeds [
 
 	| connection stream |
 	connection := BrotliTestConnection new.
-	connection nextPutAll: (BrotliBitWriter new
-			 write: 0 width: 1;
-			 write: 0 width: 3;
-			 write: 2 width: 16;
-			 write: 1 width: 1;
-			 contents) , #[ 7 8 9 ].
+	connection
+		nextPutAll: (BrotliBitWriter new
+				 write: 0 width: 1;
+				 write: 0 width: 3;
+				 write: 2 width: 16;
+				 write: 1 width: 1;
+				 contents);
+		nextPutAll: #[ 7 8 9 ].
 	stream := BrotliReadStream on: connection pieceSize: 1.
 	self assert: (stream next: 3) equals: #[ 7 8 9 ].
-	self assert: connection isEmpty.
-	self should: [ stream next ] raise: Error.
+	self assertEmpty: connection.
+	self
+		should: [ stream next ]
+		raise: Error
+		whoseDescriptionIncludes: 'wait for the other side'
+		description: 'it has to wait now'.
 	connection nextPutAll: #[ 3 ].
 	self assert: stream atEnd
 ]

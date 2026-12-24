@@ -15,12 +15,27 @@ Class {
 		'window',
 		'prefixSize',
 		'commands',
-		'table'
+		'table',
+		'forgotten',
+		'dictionarySize'
 	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
 	#tag : 'Writing'
 }
+
+{ #category : 'instance creation' }
+BrotliMatcher class >> ofLevel: level [
+	"The levels are those of `BrotliEncoder`."
+
+	level = 1 ifTrue: [ ^ BrotliFastMatcher new ].
+	level = 2 ifTrue: [ ^ BrotliChainMatcher new depth: 8 ].
+	level = 3 ifTrue: [
+			^ BrotliChainMatcher new
+				  depth: 32;
+				  finder: BrotliWordFinder builtIn ].
+	^ BrotliOptimalMatcher new finder: BrotliWordCollector builtIn
+]
 
 { #category : 'accessing' }
 BrotliMatcher >> buffer: aByteArray [
@@ -55,23 +70,27 @@ BrotliMatcher >> initialize [
 
 	super initialize.
 	commands := BrotliCommands new.
-	prefixSize := 0
+	prefixSize := dictionarySize := forgotten := 0
 ]
 
 { #category : 'private' }
-BrotliMatcher >> lengthAt: place and: position to: end [
-	"How many bytes are the same at both places. The first four are known to be. A copy cannot go from the dictionary of the user into the data."
+BrotliMatcher >> largestDistanceAt: position [
+	"Distances after this one are for words of the dictionary."
 
-	| last length |
-	last := place < prefixSize
-		        ifTrue: [ end - position min: prefixSize - place ]
-		        ifFalse: [ end - position ].
-	length := 4.
-	[ length + 4 <= last and: [ (buffer uint32AtOffset: place + length) = (buffer uint32AtOffset: position + length) ] ] whileTrue: [
-		length := length + 4 ].
-	[ length < last and: [ (buffer at: place + length + 1) = (buffer at: position + length + 1) ] ] whileTrue: [
-		length := length + 1 ].
-	^ length min: last
+	^ (position - prefixSize + forgotten min: window) + dictionarySize
+]
+
+{ #category : 'private' }
+BrotliMatcher >> lengthAt: place and: position upTo: limit [
+	"How many bytes a copy can give. It cannot go from the dictionary of the user into the data."
+
+	^ self
+		  sameAt: place
+		  and: position
+		  from: 0
+		  upTo: ((place < prefixSize and: [ prefixSize - place < limit ])
+				   ifTrue: [ prefixSize - place ]
+				   ifFalse: [ limit ])
 ]
 
 { #category : 'private' }
@@ -85,8 +104,22 @@ BrotliMatcher >> move: places by: count [
 BrotliMatcher >> moveBy: count [
 	"The buffer lost this many bytes at its beginning."
 
+	forgotten := forgotten + count - prefixSize.
 	prefixSize := 0.
 	self move: table by: count
+]
+
+{ #category : 'private' }
+BrotliMatcher >> sameAt: place and: position from: known upTo: limit [
+	"How many bytes are the same at both places, at most `limit`. The first `known` of them are the same for sure."
+
+	| length |
+	length := known.
+	[ length + 4 <= limit and: [ (buffer uint32AtOffset: place + length) = (buffer uint32AtOffset: position + length) ] ] whileTrue: [
+		length := length + 4 ].
+	[ length < limit and: [ (buffer at: place + length + 1) = (buffer at: position + length + 1) ] ] whileTrue: [
+		length := length + 1 ].
+	^ length
 ]
 
 { #category : 'accessing' }

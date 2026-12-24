@@ -12,9 +12,12 @@ Class {
 		'BlockBases',
 		'BlockWidths',
 		'ByteBeforeContexts',
+		'CommandCells',
 		'CopyBases',
+		'CopyCodes',
 		'CopyWidths',
 		'InsertBases',
+		'InsertCodes',
 		'InsertWidths',
 		'LastByteContexts'
 	],
@@ -37,10 +40,18 @@ BrotliConstants class >> basesFrom: first widths: widths [
 ]
 
 { #category : 'class initialization' }
+BrotliConstants class >> codesBelow: count widths: widths [
+
+	^ (ByteArray streamContents: [ :stream | widths withIndexDo: [ :width :index | stream next: (1 bitShift: width) put: index - 1 ] ])
+		  first: count
+]
+
+{ #category : 'class initialization' }
 BrotliConstants class >> initialize [
 
 	self
 		initializeCommands;
+		initializeCommandCodes;
 		initializeBlocks;
 		initializeContexts
 ]
@@ -50,6 +61,15 @@ BrotliConstants class >> initializeBlocks [
 
 	BlockWidths := #( 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 6 6 7 8 9 10 11 12 13 24 ).
 	BlockBases := self basesFrom: 1 widths: BlockWidths
+]
+
+{ #category : 'class initialization' }
+BrotliConstants class >> initializeCommandCodes [
+	"The way back from lengths to symbols, for a writer. The codes for the lengths have a table: up to 6209 literals, and up to 2117 bytes of a copy. `CommandCells` has the first symbol of the cell for each upper part of an insert code and of a copy code."
+
+	CommandCells := #( 128 192 384 256 320 512 448 576 640 ).
+	InsertCodes := self codesBelow: 6210 widths: #( 0 0 0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 7 8 9 10 12 ).
+	CopyCodes := #[ 0 0 ] , (self codesBelow: 2116 widths: #( 0 0 0 0 0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 7 8 9 10 ))
 ]
 
 { #category : 'class initialization' }

@@ -121,10 +121,10 @@ BrotliCheck >> records: firstName with: secondName do: aBlock [
 ]
 
 { #category : 'checks' }
-BrotliCheck >> write: originalsName to: packedName [
+BrotliCheck >> write: originalsName to: packedName level: anInteger [
 	"The scripts tell if the reference reads what Pharo writes here."
 
-	^ self write: originalsName to: packedName using: [ :original | Brotli compress: original ]
+	^ self write: originalsName to: packedName using: [ :original | Brotli compress: original level: anInteger ]
 ]
 
 { #category : 'private' }
@@ -159,7 +159,7 @@ BrotliCheck >> write: originalsName to: packedName using: aBlock [
 ]
 
 { #category : 'checks' }
-BrotliCheck >> writeInPieces: originalsName to: packedName [
+BrotliCheck >> writeInPieces: originalsName to: packedName level: anInteger [
 	"The same with a stream that gets pieces of different sizes, and that is flushed now and then."
 
 	| random |
@@ -167,7 +167,7 @@ BrotliCheck >> writeInPieces: originalsName to: packedName [
 	^ self write: originalsName to: packedName using: [ :original |
 			  ByteArray streamContents: [ :bytes |
 					  | stream position |
-					  stream := BrotliWriteStream on: bytes.
+					  stream := BrotliWriteStream on: bytes level: anInteger.
 					  position := 0.
 					  [ position < original size ] whileTrue: [
 							  | size |

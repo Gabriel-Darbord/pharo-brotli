@@ -9,6 +9,12 @@ I write Brotli (RFC 7932) to a `BrotliBitWriter`.
 
 I collect the bytes until there are enough for a meta-block. Then a `BrotliMatcher` finds what was there before, and a `BrotliMetaBlockWriter` writes the result. When that is not smaller than the bytes, I write the bytes as they are.
 
+The level says how much time that may take:
+1. One look for each place, and one prefix code for each kind of symbols. For data that is sent once, and quickly.
+2. The best of some places.
+3. The best of more places and of the words of the built-in dictionary. The data is cut into blocks, and the bytes before a literal choose its code. This is the level if nobody asks for another one.
+4. The cheapest of all ways. For files that are written once and read often.
+
 - `buffer`, `first`, `end`: the bytes between the places `first` and `end` are not written yet. Before them are those that a copy can reach. Places begin at 0.
 - `window`: how far back a copy can reach. `windowWidth` is the number for it in the header.
 "
@@ -25,12 +31,25 @@ Class {
 		'windowWidth',
 		'window',
 		'blockSize',
-		'isStarted'
+		'isStarted',
+		'level'
 	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
 	#tag : 'Writing'
 }
+
+{ #category : 'accessing' }
+BrotliEncoder class >> defaultLevel [
+
+	^ 3
+]
+
+{ #category : 'accessing' }
+BrotliEncoder >> blockSize: anInteger [
+
+	blockSize := anInteger
+]
 
 { #category : 'accessing' }
 BrotliEncoder >> contents [
@@ -69,23 +88,34 @@ BrotliEncoder >> initialize [
 
 	super initialize.
 	output := BrotliBitWriter new.
-	matcher := BrotliFastMatcher new.
 	metaBlockWriter := BrotliMetaBlockWriter on: output.
 	buffer := ByteArray new: 4096.
 	first := end := 0.
-	blockSize := 1 bitShift: 18.
 	isStarted := false.
-	self windowWidth: 22
+	self
+		level: self class defaultLevel;
+		windowWidth: 22
+]
+
+{ #category : 'accessing' }
+BrotliEncoder >> level: anInteger [
+	"From 1, the fastest, to 4, the smallest. See the comment of the class. Choose it before the first byte."
+
+	(anInteger between: 1 and: 4) ifFalse: [ self error: 'A level is from 1 to 4' ].
+	level := anInteger.
+	blockSize := 1 bitShift: (#( 18 18 19 19 ) at: level).
+	metaBlockWriter
+		isSimple: level < 3;
+		isThorough: level = 4
 ]
 
 { #category : 'private' }
 BrotliEncoder >> makeRoomFor: count [
-	"Forget bytes that no copy can reach any more, but only when they are many. Else take a larger buffer."
+	"Forget bytes that no copy can reach any more, but only when they are many. Else take a larger buffer. The matchers keep places modulo a power of 2 that is not larger than 2^windowWidth, so forget a multiple of it."
 
-	| larger |
-	first > (window * 2 max: window + (1 bitShift: 20)) ifTrue: [
-			| forgotten |
-			forgotten := first - window.
+	| forgotten larger |
+	forgotten := (first - window bitShift: 0 - windowWidth) bitShift: windowWidth.
+	forgotten >= (1 bitShift: 20) ifTrue: [
 			buffer
 				replaceFrom: 1
 				to: end - forgotten
@@ -93,7 +123,7 @@ BrotliEncoder >> makeRoomFor: count [
 				startingAt: forgotten + 1.
 			first := first - forgotten.
 			end := end - forgotten.
-			matcher moveBy: forgotten.
+			self matcher moveBy: forgotten.
 			end + count <= buffer size ifTrue: [ ^ self ] ].
 	larger := ByteArray new: (buffer size * 2 max: end + count).
 	larger
@@ -102,6 +132,24 @@ BrotliEncoder >> makeRoomFor: count [
 		with: buffer
 		startingAt: 1.
 	buffer := larger
+]
+
+{ #category : 'accessing' }
+BrotliEncoder >> matcher [
+
+	^ matcher ifNil: [ matcher := (BrotliMatcher ofLevel: level) window: window ]
+]
+
+{ #category : 'accessing' }
+BrotliEncoder >> matcher: aMatcher [
+
+	matcher := aMatcher window: window
+]
+
+{ #category : 'accessing' }
+BrotliEncoder >> metaBlockWriter [
+
+	^ metaBlockWriter
 ]
 
 { #category : 'writing' }
@@ -148,12 +196,11 @@ BrotliEncoder >> output [
 
 { #category : 'accessing' }
 BrotliEncoder >> windowWidth: anInteger [
-	"A copy can reach back `(1 bitShift: anInteger) - 16` bytes. From 10 to 24."
+	"A copy can reach back `(1 bitShift: anInteger) - 16` bytes. From 10 to 24. Choose it before the first byte."
 
 	(anInteger between: 10 and: 24) ifFalse: [ self error: 'The width of a window is from 10 to 24' ].
 	windowWidth := anInteger.
-	window := (1 bitShift: anInteger) - 16.
-	matcher window: window
+	window := (1 bitShift: anInteger) - 16
 ]
 
 { #category : 'writing' }
@@ -179,21 +226,22 @@ BrotliEncoder >> writeLastMetaBlock [
 { #category : 'private' }
 BrotliEncoder >> writeMetaBlock: isLast [
 
-	| mark |
+	| mark commands |
 	self writeWindow.
 	mark := output mark.
-	matcher
+	self matcher
 		buffer: buffer;
 		findFrom: first to: end.
+	commands := self matcher commands.
 	metaBlockWriter
-		write: matcher commands
+		write: commands
 		of: buffer
 		from: first
 		to: end
 		isLast: isLast.
-	(output widthSince: mark) > (end - first * 8 + 24) ifTrue: [
+	(output widthSince: mark) > ((end - first) * 8 + 24) ifTrue: [
 			output goBackTo: mark.
-			matcher commands forgetCommands.
+			commands forgetCommands.
 			self writeStoredMetaBlock.
 			isLast ifTrue: [ self writeLastMetaBlock ] ].
 	first := end
@@ -215,6 +263,6 @@ BrotliEncoder >> writeWindow [
 	windowWidth = 16 ifTrue: [ ^ output write: 0 width: 1 ].
 	windowWidth = 17 ifTrue: [ ^ output write: 1 width: 7 ].
 	windowWidth > 17
-		ifTrue: [ output write: windowWidth - 17 * 2 + 1 width: 4 ]
-		ifFalse: [ output write: windowWidth - 8 * 16 + 1 width: 7 ]
+		ifTrue: [ output write: (windowWidth - 17) * 2 + 1 width: 4 ]
+		ifFalse: [ output write: (windowWidth - 8) * 16 + 1 width: 7 ]
 ]

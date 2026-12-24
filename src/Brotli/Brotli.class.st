@@ -5,6 +5,10 @@ I read and write the Brotli format (RFC 7932).
 	packed := Brotli compress: 'A long page' utf8Encoded.
 	(Brotli decompress: packed) utf8Decoded. ""'A long page'""
 
+There are four levels, from 1 (fast) to 4 (small). `BrotliEncoder` describes them. Without a level, it is 3.
+
+	Brotli compress: 'A long page' utf8Encoded level: 4.
+
 If the data comes from strangers, say how large the result may be. A few bytes can become gigabytes.
 
 	Brotli decompress: packed maximumSize: 1000000
@@ -23,7 +27,15 @@ Class {
 Brotli class >> compress: aByteArray [
 	"Answer the bytes in Brotli."
 
+	^ self compress: aByteArray level: BrotliEncoder defaultLevel
+]
+
+{ #category : 'writing' }
+Brotli class >> compress: aByteArray level: anInteger [
+	"From 1, the fastest, to 4, the smallest. See BrotliEncoder."
+
 	^ BrotliEncoder new
+		  level: anInteger;
 		  writeAll: aByteArray;
 		  contents
 ]

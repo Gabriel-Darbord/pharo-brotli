@@ -133,6 +133,19 @@ BrotliBitWriter >> writeBytes: aByteArray from: start to: end [
 	position := position + count
 ]
 
+{ #category : 'writing' }
+BrotliBitWriter >> writeCount: count [
+	"A number from 1 to 256. The 1 is one bit only (RFC 7932, section 9.2)."
+
+	| width |
+	count = 1 ifTrue: [ ^ self write: 0 width: 1 ].
+	width := (count - 1) highBit - 1.
+	self
+		write: 1 width: 1;
+		write: width width: 3;
+		write: count - 1 - (1 bitShift: width) width: width
+]
+
 { #category : 'private' }
 BrotliBitWriter >> writeWholeBytes [
 

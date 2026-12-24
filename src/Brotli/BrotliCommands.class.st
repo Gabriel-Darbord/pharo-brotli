@@ -29,10 +29,51 @@ Class {
 		'fourth',
 		'saved'
 	],
+	#pools : [
+		'BrotliConstants'
+	],
 	#category : 'Brotli-Writing',
 	#package : 'Brotli',
 	#tag : 'Writing'
 }
+
+{ #category : 'symbols' }
+BrotliCommands class >> copyCodeOf: length [
+
+	^ length < 2118
+		  ifTrue: [ CopyCodes at: length + 1 ]
+		  ifFalse: [ 23 ]
+]
+
+{ #category : 'symbols' }
+BrotliCommands class >> distanceSymbolOf: code [
+	"The symbols from 16 on are for ranges that get two times as long after each two (RFC 7932, section 4)."
+
+	| offset width |
+	code < 16 ifTrue: [ ^ code ].
+	offset := code - 12.
+	width := offset highBit - 2.
+	^ 14 + (width * 2) + ((offset bitShift: 0 - width) bitAnd: 1)
+]
+
+{ #category : 'symbols' }
+BrotliCommands class >> insertCodeOf: length [
+
+	length < 6210 ifTrue: [ ^ InsertCodes at: length + 1 ].
+	^ length < 22594
+		  ifTrue: [ 22 ]
+		  ifFalse: [ 23 ]
+]
+
+{ #category : 'symbols' }
+BrotliCommands class >> symbolForInsertCode: insertCode copyCode: copyCode isLastDistance: isLastDistance [
+	"The symbols below 128 say that the distance is the last one again. They are there only for short lengths (RFC 7932, section 5)."
+
+	| low |
+	low := ((insertCode bitAnd: 7) bitShift: 3) + (copyCode bitAnd: 7).
+	(isLastDistance and: [ insertCode < 8 and: [ copyCode < 16 ] ]) ifTrue: [ ^ (copyCode bitAnd: 8) * 8 + low ].
+	^ (CommandCells at: (insertCode bitShift: -3) * 3 + (copyCode bitShift: -3) + 1) + low
+]
 
 { #category : 'accessing' }
 BrotliCommands >> advances [
@@ -78,6 +119,15 @@ BrotliCommands >> copyLengths [
 BrotliCommands >> distanceCodes [
 
 	^ distanceCodes
+]
+
+{ #category : 'symbols' }
+BrotliCommands >> distanceSymbolAt: index [
+	"Nil if the command has no distance, because the meta-block ends or because its symbol says that it is the last one again."
+
+	(advances at: index) = 0 ifTrue: [ ^ nil ].
+	((distanceCodes at: index) = 0 and: [ (self symbolAt: index) < 128 ]) ifTrue: [ ^ nil ].
+	^ self class distanceSymbolOf: (distanceCodes at: index)
 ]
 
 { #category : 'adding' }
@@ -199,6 +249,15 @@ BrotliCommands >> second [
 BrotliCommands >> size [
 
 	^ size
+]
+
+{ #category : 'symbols' }
+BrotliCommands >> symbolAt: index [
+
+	^ self class
+		  symbolForInsertCode: (self class insertCodeOf: (insertLengths at: index))
+		  copyCode: (self class copyCodeOf: (copyLengths at: index))
+		  isLastDistance: (distanceCodes at: index) = 0
 ]
 
 { #category : 'accessing' }

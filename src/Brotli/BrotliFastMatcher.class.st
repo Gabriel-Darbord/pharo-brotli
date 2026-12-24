@@ -27,9 +27,15 @@ BrotliFastMatcher >> findFrom: start to: end [
 			table at: slot + 1 put: position.
 			(place >= first and: [ place < position and: [ (buffer uint32AtOffset: place) = word ] ])
 				ifTrue: [
-						| length |
-						length := self lengthAt: place and: position to: end.
-						commands insert: position - literals copy: length distance: position - place.
+						| length before |
+						length := self lengthAt: place and: position upTo: end - position.
+						"The places that were left out can belong to the copy too."
+						before := 0.
+						[
+						position - before > literals and: [
+							place - before > first and: [ (buffer at: place - before) = (buffer at: position - before) ] ] ] whileTrue: [
+							before := before + 1 ].
+						commands insert: position - before - literals copy: length + before distance: position - place.
 						position := position + length.
 						literals := position.
 						misses := 32.

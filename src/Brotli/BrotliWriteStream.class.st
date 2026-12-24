@@ -7,6 +7,8 @@ I am a stream that writes Brotli to another binary stream.
 			finish ].
 	(Brotli decompress: bytes) utf8Decoded. ""'A long page'""
 
+`on:level:` chooses another level, see `BrotliEncoder`.
+
 The bytes reach the other stream when there are enough of them for a meta-block. `flush` sends all of them at once, so that a reader can give them already. `finish` writes the end, which must be there. `close` also closes the other stream.
 "
 Class {
@@ -31,7 +33,21 @@ BrotliWriteStream class >> new [
 { #category : 'instance creation' }
 BrotliWriteStream class >> on: aBinaryStream [
 
-	^ self basicNew initialize setStream: aBinaryStream
+	^ self on: aBinaryStream level: BrotliEncoder defaultLevel
+]
+
+{ #category : 'instance creation' }
+BrotliWriteStream class >> on: aBinaryStream encoder: aBrotliEncoder [
+	"The encoder can have another window, or a dictionary."
+
+	^ self basicNew initialize setStream: aBinaryStream encoder: aBrotliEncoder
+]
+
+{ #category : 'instance creation' }
+BrotliWriteStream class >> on: aBinaryStream level: anInteger [
+	"From 1, the fastest, to 4, the smallest. See BrotliEncoder."
+
+	^ self on: aBinaryStream encoder: (BrotliEncoder new level: anInteger)
 ]
 
 { #category : 'open/close' }
@@ -64,7 +80,6 @@ BrotliWriteStream >> flush [
 BrotliWriteStream >> initialize [
 
 	super initialize.
-	encoder := BrotliEncoder new.
 	isFinished := false
 ]
 
@@ -97,9 +112,10 @@ BrotliWriteStream >> nextPutAll: aByteArray [
 ]
 
 { #category : 'initialization' }
-BrotliWriteStream >> setStream: aBinaryStream [
+BrotliWriteStream >> setStream: aBinaryStream encoder: aBrotliEncoder [
 
-	stream := aBinaryStream
+	stream := aBinaryStream.
+	encoder := aBrotliEncoder
 ]
 
 { #category : 'private' }

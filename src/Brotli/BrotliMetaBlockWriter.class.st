@@ -2,6 +2,9 @@
 I write the commands and the literals of one meta-block with prefix codes that are made for them (RFC 7932, section 9.2).
 
 `write:of:from:to:isLast:` gets the commands, the buffer, and the part of it that the commands give.
+
+- `isSimple`: there is one code for each kind of symbols. Otherwise I choose blocks and contexts too.
+- `isThorough`: I also try blocks that begin and end anywhere, see `BrotliFineSplitter`.
 "
 Class {
 	#name : 'BrotliMetaBlockWriter',
@@ -11,16 +14,15 @@ Class {
 		'buffer',
 		'commands',
 		'start',
+		'literals',
+		'copies',
+		'distances',
 		'commandSymbols',
-		'distanceSymbols',
-		'literalCode',
-		'commandCode',
-		'distanceCode'
-	],
-	#classVars : [
-		'Cells',
-		'CopyCodes',
-		'InsertCodes'
+		'contextMode',
+		'isSimple',
+		'literalBytes',
+		'distanceContexts',
+		'isThorough'
 	],
 	#pools : [
 		'BrotliConstants'
@@ -30,22 +32,6 @@ Class {
 	#tag : 'Writing'
 }
 
-{ #category : 'class initialization' }
-BrotliMetaBlockWriter class >> codesBelow: count widths: widths [
-
-	^ (ByteArray streamContents: [ :stream | widths withIndexDo: [ :width :index | stream next: (1 bitShift: width) put: index - 1 ] ])
-		  first: count
-]
-
-{ #category : 'class initialization' }
-BrotliMetaBlockWriter class >> initialize [
-	"The codes for the lengths that have a table: up to 6209 literals and up to 2117 bytes of a copy. `Cells` has the first symbol of the cell for each upper part of an insert code and of a copy code."
-
-	Cells := #( 128 192 384 256 320 512 448 576 640 ).
-	InsertCodes := self codesBelow: 6210 widths: #( 0 0 0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 7 8 9 10 12 ).
-	CopyCodes := #[ 0 0 ] , (self codesBelow: 2116 widths: #( 0 0 0 0 0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 7 8 9 10 ))
-]
-
 { #category : 'instance creation' }
 BrotliMetaBlockWriter class >> on: aBitWriter [
 
@@ -53,85 +39,164 @@ BrotliMetaBlockWriter class >> on: aBitWriter [
 ]
 
 { #category : 'private' }
-BrotliMetaBlockWriter >> computeCodes [
+BrotliMetaBlockWriter >> chooseBlocks [
 
-	| literalCounts commandCounts distanceCounts insertLengths advances position |
-	literalCounts := Array new: 256 withAll: 0.
-	commandCounts := Array new: 704 withAll: 0.
-	distanceCounts := Array new: 64 withAll: 0.
+	| splitter |
+	self chooseLiteralBlocks.
+	splitter := isThorough
+		            ifTrue: [ BrotliFineSplitter ]
+		            ifFalse: [ BrotliSplitter ].
+	copies splitWith: (splitter new pieceSize: 1024).
+	distances splitWith: (splitter new pieceSize: 512).
+	distances contexts: distanceContexts count: 4
+]
+
+{ #category : 'private' }
+BrotliMetaBlockWriter >> chooseContextMode [
+	"There are four ways to make a context of two bytes. Take the one with the smallest result."
+
+	| best least |
+	least := SmallInteger maxVal.
+	0 to: 3 do: [ :mode |
+			| contexts width |
+			contextMode := mode.
+			contexts := self literalContexts.
+			literals contexts: contexts count: 64.
+			width := literals widthOfContexts.
+			width < least ifTrue: [
+					least := width.
+					best := mode -> contexts ] ].
+	contextMode := best key.
+	literals contexts: best value count: 64
+]
+
+{ #category : 'private' }
+BrotliMetaBlockWriter >> chooseLiteralBlocks [
+	"The contexts tell much about a literal already. Often this is worth less when there are several blocks, so compare."
+
+	| best least mode splitters |
+	self chooseContextMode.
+	best := literals.
+	mode := contextMode.
+	least := best width.
+	splitters := isThorough
+		             ifTrue: [
+				             {
+					             BrotliSplitter.
+					             BrotliFineSplitter } ]
+		             ifFalse: [ { BrotliSplitter } ].
+	splitters do: [ :each |
+			literals := BrotliSymbols on: literalBytes size: literalBytes size alphabetSize: 256.
+			literals splitWith: (each new pieceSize: 512).
+			literals typeCount > 1 ifTrue: [
+					| width |
+					self chooseContextMode.
+					width := literals width.
+					width < least ifTrue: [
+							least := width.
+							mode := contextMode.
+							best := literals ] ] ].
+	literals := best.
+	contextMode := mode
+]
+
+{ #category : 'private' }
+BrotliMetaBlockWriter >> collectLiterals [
+
+	| insertLengths advances count position |
 	insertLengths := commands insertLengths.
 	advances := commands advances.
+	count := 0.
+	1 to: commands size do: [ :index | count := count + (insertLengths at: index) ].
+	literalBytes := ByteArray new: count.
+	count := 0.
 	position := start.
 	1 to: commands size do: [ :index |
-			| symbol literalEnd |
-			literalEnd := position + (insertLengths at: index).
-			position + 1 to: literalEnd do: [ :place |
-					| byte |
-					byte := buffer at: place.
-					literalCounts at: byte + 1 put: (literalCounts at: byte + 1) + 1 ].
-			symbol := commandSymbols at: index.
-			commandCounts at: symbol + 1 put: (commandCounts at: symbol + 1) + 1.
-			(symbol > 127 and: [ (advances at: index) > 0 ]) ifTrue: [
-					symbol := distanceSymbols at: index.
-					distanceCounts at: symbol + 1 put: (distanceCounts at: symbol + 1) + 1 ].
-			position := literalEnd + (advances at: index) ].
-	literalCode := BrotliPrefixCode ofCounts: literalCounts.
-	commandCode := BrotliPrefixCode ofCounts: commandCounts.
-	distanceCode := BrotliPrefixCode ofCounts: distanceCounts
+			| size |
+			size := insertLengths at: index.
+			size > 0 ifTrue: [
+					literalBytes
+						replaceFrom: count + 1
+						to: count + size
+						with: buffer
+						startingAt: position + 1.
+					count := count + size ].
+			position := position + size + (advances at: index) ].
+	literals := BrotliSymbols on: literalBytes size: count alphabetSize: 256
 ]
 
 { #category : 'private' }
-BrotliMetaBlockWriter >> computeSymbols [
+BrotliMetaBlockWriter >> collectSymbols [
 
-	| insertLengths copyLengths distanceCodes |
+	| copyLengths distanceSymbols count |
 	commandSymbols := WordArray new: commands size.
 	distanceSymbols := WordArray new: commands size.
-	insertLengths := commands insertLengths.
+	distanceContexts := ByteArray new: commands size.
 	copyLengths := commands copyLengths.
-	distanceCodes := commands distanceCodes.
+	count := 0.
 	1 to: commands size do: [ :index |
-			| code |
-			code := distanceCodes at: index.
-			commandSymbols
-				at: index
-				put: (self symbolFor: (insertLengths at: index) copy: (copyLengths at: index) isLastDistance: code = 0).
-			distanceSymbols at: index put: (code < 16
-					 ifTrue: [ code ]
-					 ifFalse: [ self distanceSymbolFor: code ]) ]
+			commandSymbols at: index put: (commands symbolAt: index).
+			(commands distanceSymbolAt: index) ifNotNil: [ :symbol |
+					count := count + 1.
+					distanceSymbols at: count put: symbol.
+					distanceContexts at: count put: ((copyLengths at: index) - 2 min: 3) ] ].
+	copies := BrotliSymbols on: commandSymbols size: commands size alphabetSize: 704.
+	distances := BrotliSymbols on: distanceSymbols size: count alphabetSize: 64
+]
+
+{ #category : 'accessing' }
+BrotliMetaBlockWriter >> isSimple: aBoolean [
+	"Use one prefix code for all literals, one for all commands, and one for all distances."
+
+	isSimple := aBoolean
+]
+
+{ #category : 'accessing' }
+BrotliMetaBlockWriter >> isThorough: aBoolean [
+	"Take more time to choose the blocks. This says nothing if I am simple."
+
+	isThorough := aBoolean
 ]
 
 { #category : 'private' }
-BrotliMetaBlockWriter >> distanceSymbolFor: code [
-	"The symbols from 16 on are for ranges that get two times as long after each two (RFC 7932, section 4)."
+BrotliMetaBlockWriter >> literalContexts [
+	"For each literal, the context that the two bytes before it give (RFC 7932, section 7.1)."
 
-	| offset width |
-	offset := code - 12.
-	width := offset highBit - 2.
-	^ 16 + (width - 1 * 2) + ((offset bitShift: 0 - width) bitAnd: 1)
+	| insertLengths advances contexts lastByteContexts byteBeforeContexts count position |
+	insertLengths := commands insertLengths.
+	advances := commands advances.
+	lastByteContexts := LastByteContexts at: contextMode + 1.
+	byteBeforeContexts := ByteBeforeContexts at: contextMode + 1.
+	contexts := ByteArray new: literalBytes size.
+	count := 0.
+	position := start.
+	1 to: commands size do: [ :index |
+			| size |
+			size := insertLengths at: index.
+			size > 0 ifTrue: [
+					| lastByte byteBefore |
+					lastByte := position > 0
+						            ifTrue: [ buffer at: position ]
+						            ifFalse: [ 0 ].
+					byteBefore := position > 1
+						              ifTrue: [ buffer at: position - 1 ]
+						              ifFalse: [ 0 ].
+					position + 1 to: position + size do: [ :place |
+							count := count + 1.
+							contexts at: count put: ((lastByteContexts at: lastByte + 1) bitOr: (byteBeforeContexts at: byteBefore + 1)).
+							byteBefore := lastByte.
+							lastByte := buffer at: place ] ].
+			position := position + size + (advances at: index) ].
+	^ contexts
 ]
 
 { #category : 'initialization' }
 BrotliMetaBlockWriter >> setOutput: aBitWriter [
 
-	output := aBitWriter
-]
-
-{ #category : 'private' }
-BrotliMetaBlockWriter >> symbolFor: insertLength copy: copyLength isLastDistance: isLastDistance [
-
-	| insertCode copyCode low |
-	insertCode := insertLength < 6210
-		              ifTrue: [ InsertCodes at: insertLength + 1 ]
-		              ifFalse: [
-				              insertLength < 22594
-					              ifTrue: [ 22 ]
-					              ifFalse: [ 23 ] ].
-	copyCode := copyLength < 2118
-		            ifTrue: [ CopyCodes at: copyLength + 1 ]
-		            ifFalse: [ 23 ].
-	low := ((insertCode bitAnd: 7) bitShift: 3) + (copyCode bitAnd: 7).
-	(isLastDistance and: [ insertCode < 8 and: [ copyCode < 16 ] ]) ifTrue: [ ^ (copyCode bitAnd: 8) * 8 + low ].
-	^ (Cells at: (insertCode bitShift: -3) * 3 + (copyCode bitShift: -3) + 1) + low
+	output := aBitWriter.
+	isSimple := true.
+	isThorough := false.
+	contextMode := 0
 ]
 
 { #category : 'writing' }
@@ -142,8 +207,13 @@ BrotliMetaBlockWriter >> write: someCommands of: aByteArray from: first to: last
 	buffer := aByteArray.
 	start := first.
 	self
-		computeSymbols;
-		computeCodes;
+		collectSymbols;
+		collectLiterals.
+	isSimple ifFalse: [ self chooseBlocks ].
+	literals makeCodes.
+	copies makeCodes.
+	distances makeCodes.
+	self
 		writeHeaderFor: last - first isLast: isLast isStored: false;
 		writeCodes;
 		writeCommands
@@ -151,44 +221,50 @@ BrotliMetaBlockWriter >> write: someCommands of: aByteArray from: first to: last
 
 { #category : 'writing' }
 BrotliMetaBlockWriter >> writeCodes [
-	"One type of blocks for each kind of symbols, and one prefix code for each: these are zeros."
+	"The blocks, the context maps and the prefix codes. The four bits for distances say that no symbol stands for one distance."
 
-	output write: 0 width: 3 + 6 + 2 + 2.
-	literalCode writeOn: output.
-	commandCode writeOn: output.
-	distanceCode writeOn: output
+	literals writeBlocksOn: output.
+	copies writeBlocksOn: output.
+	distances writeBlocksOn: output.
+	output write: 0 width: 6.
+	literals typeCount timesRepeat: [ output write: contextMode width: 2 ].
+	literals writeContextMap.
+	distances writeContextMap.
+	literals writeCodes.
+	copies writeCodes.
+	distances writeCodes
 ]
 
 { #category : 'writing' }
 BrotliMetaBlockWriter >> writeCommands [
 
-	| insertLengths copyLengths advances position |
+	| insertLengths copyLengths advances |
 	insertLengths := commands insertLengths.
 	copyLengths := commands copyLengths.
 	advances := commands advances.
-	position := start.
+	literals begin.
+	copies begin.
+	distances begin.
 	1 to: commands size do: [ :index |
-			| symbol literalEnd |
+			| symbol |
 			symbol := commandSymbols at: index.
-			commandCode write: symbol on: output.
+			copies writeNext.
 			output
 				write: (insertLengths at: index) - (InsertBases at: symbol + 1) width: (InsertWidths at: symbol + 1);
 				write: (copyLengths at: index) - (CopyBases at: symbol + 1) width: (CopyWidths at: symbol + 1).
-			literalEnd := position + (insertLengths at: index).
-			self writeLiteralsFrom: position to: literalEnd.
-			(symbol > 127 and: [ (advances at: index) > 0 ]) ifTrue: [ self writeDistanceAt: index ].
-			position := literalEnd + (advances at: index) ]
+			literals writeNext: (insertLengths at: index).
+			(symbol > 127 and: [ (advances at: index) > 0 ]) ifTrue: [ self writeDistanceAt: index ] ]
 ]
 
 { #category : 'writing' }
 BrotliMetaBlockWriter >> writeDistanceAt: index [
 
-	| symbol width offset |
-	symbol := distanceSymbols at: index.
-	distanceCode write: symbol on: output.
-	symbol < 16 ifTrue: [ ^ self ].
-	offset := (commands distanceCodes at: index) - 12.
-	width := (symbol - 16 bitShift: -1) + 1.
+	| code offset width |
+	distances writeNext.
+	code := commands distanceCodes at: index.
+	code < 16 ifTrue: [ ^ self ].
+	offset := code - 12.
+	width := offset highBit - 2.
 	output write: (offset bitAnd: (1 bitShift: width) - 1) width: width
 ]
 
@@ -210,23 +286,6 @@ BrotliMetaBlockWriter >> writeHeaderFor: count isLast: isLast isStored: isStored
 						 ifTrue: [ 1 ]
 						 ifFalse: [ 0 ])
 				width: 1 ]
-]
-
-{ #category : 'writing' }
-BrotliMetaBlockWriter >> writeLiteralsFrom: first to: last [
-
-	| codes bits width |
-	codes := literalCode codes.
-	bits := width := 0.
-	first + 1 to: last do: [ :place |
-			| code |
-			code := codes at: (buffer at: place) + 1.
-			bits := bits + ((code bitShift: -4) bitShift: width).
-			width := width + (code bitAnd: 15).
-			width > 17 ifTrue: [
-					output write: bits width: width.
-					bits := width := 0 ] ].
-	output write: bits width: width
 ]
 
 { #category : 'writing' }

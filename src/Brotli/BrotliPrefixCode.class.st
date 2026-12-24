@@ -87,7 +87,7 @@ BrotliPrefixCode >> computeCodes [
 	next := Array new: 16.
 	code := 0.
 	1 to: 15 do: [ :length |
-			code := code + (countOfLength at: length) * 2.
+			code := (code + (countOfLength at: length)) * 2.
 			next at: length + 1 put: code ].
 	symbols do: [ :symbol |
 			| length |
@@ -263,7 +263,7 @@ BrotliPrefixCode >> writeLengthsOn: aBitWriter [
 			| symbol |
 			symbol := token bitAnd: 31.
 			tokenCounts at: symbol + 1 put: (tokenCounts at: symbol + 1) + 1 ].
-	code := BrotliPrefixCode ofCounts: tokenCounts longest: 5.
+	code := self class ofCounts: tokenCounts longest: 5.
 	isSingle := (tokenCounts occurrencesOf: 0) = 17.
 	isSingle
 		ifTrue: [ self writeSingleLengthOf: tokenCounts on: aBitWriter ]
