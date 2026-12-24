@@ -1,0 +1,2 @@
+# Pharo on Windows can write other line ends.
+* text=auto eol=lf
